@@ -9,9 +9,57 @@ from typing import Iterable, Sequence
 
 import numpy as np
 
-from ._lib import get_lib
+from ._lib import C_TarisTelemetry, get_lib
 from .atomic import atomic_symbol_from_z, atomic_z_from_symbol
 from .constants import ANGSTROM_TO_BOHR
+
+
+class BackendMode(IntEnum):
+    CPU = 0
+    GPU = 1
+    AUTO = 2
+
+
+class PrecisionMode(IntEnum):
+    FP64 = 0
+    FP32 = 1
+    MIXED = 2
+    TENSOR_FP16 = 3
+
+
+def parse_backend(backend: str | int | BackendMode) -> BackendMode:
+    if isinstance(backend, BackendMode):
+        return backend
+    if isinstance(backend, int):
+        return BackendMode(backend)
+    key = backend.strip().lower().replace("-", "_")
+    mapping = {"cpu": BackendMode.CPU, "gpu": BackendMode.GPU, "auto": BackendMode.AUTO}
+    if key in mapping:
+        return mapping[key]
+    raise ValueError(f"Unknown backend: {backend!r}")
+
+
+def parse_precision(precision: str | int | PrecisionMode) -> PrecisionMode:
+    if isinstance(precision, PrecisionMode):
+        return precision
+    if isinstance(precision, int):
+        return PrecisionMode(precision)
+    key = precision.strip().lower().replace("-", "_")
+    mapping = {
+        "fp64": PrecisionMode.FP64,
+        "double": PrecisionMode.FP64,
+        "fp32": PrecisionMode.FP32,
+        "single": PrecisionMode.FP32,
+        "float": PrecisionMode.FP32,
+        "mixed": PrecisionMode.MIXED,
+        "tf32": PrecisionMode.MIXED,
+        "tensor_fp16": PrecisionMode.TENSOR_FP16,
+        "fp16": PrecisionMode.TENSOR_FP16,
+        "tensor": PrecisionMode.TENSOR_FP16,
+    }
+    if key in mapping:
+        return mapping[key]
+    raise ValueError(f"Unknown precision: {precision!r}")
 
 
 class XcType(IntEnum):
@@ -235,6 +283,7 @@ class MuffinTinResult:
     xc_mode: XcType
     prototypes: list[PrototypePotential]
     _handle: int = field(repr=False)
+    telemetry: dict[str, int | float | str] = field(default_factory=dict)
 
     def eval_prototype_potential(
         self, proto_idx: int, e_kin_ry: float, gamma_ry: float = 0.0
@@ -279,8 +328,10 @@ def build_muffintin(
     radius_overlapping: float = 0.0,
     hydrogen_radius_bohr: float = 0.9 * ANGSTROM_TO_BOHR,
     alpha_xalpha: float = 2.0 / 3.0,
+    backend: str | int | BackendMode = "cpu",
+    precision: str | int | PrecisionMode = "fp64",
 ) -> MuffinTinResult:
-    """Build Mattheiss overlapped muffin-tin potential for a Cluster in FP64."""
+    """Build Mattheiss overlapped muffin-tin potential for a Cluster (CPU OpenMP or CUDA sm_86 GPU)."""
     lib = get_lib()
     n = cluster.n_atoms
     z_arr = np.ascontiguousarray(cluster.atomic_numbers, dtype=np.int32)
@@ -318,8 +369,11 @@ def build_muffintin(
         r_mt_ptr = r_mt_arr.ctypes.data_as(ctypes.POINTER(ctypes.c_double))
 
     xc_enum = parse_xc_mode(xc)
+    be_enum = parse_backend(backend)
+    prec_enum = parse_precision(precision)
+    tel = C_TarisTelemetry()
     err = ctypes.c_int(0)
-    handle = lib.taris_build_muffintin(
+    handle = lib.taris_build_muffintin_ex(
         n,
         z_arr.ctypes.data_as(ctypes.POINTER(ctypes.c_int)),
         x_b.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
@@ -334,10 +388,13 @@ def build_muffintin(
         float(radius_overlapping),
         float(hydrogen_radius_bohr),
         float(alpha_xalpha),
+        int(be_enum),
+        int(prec_enum),
+        ctypes.byref(tel),
         ctypes.byref(err),
     )
     if err.value != 0 or not handle:
-        raise RuntimeError(f"taris_build_muffintin failed with code {err.value}")
+        raise RuntimeError(f"taris_build_muffintin_ex failed with code {err.value}")
 
     n_proto = int(lib.taris_mt_n_prototypes(ctypes.c_void_p(handle)))
     a2p = np.array(
@@ -356,6 +413,7 @@ def build_muffintin(
         xc_mode=xc_enum,
         prototypes=[],
         _handle=int(handle),
+        telemetry=tel.to_dict(),
     )
 
     for p in range(n_proto):

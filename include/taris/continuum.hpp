@@ -84,6 +84,20 @@ TMatrixSolution compute_tmatrix(
     const ContinuumOptions& opt,
     int* out_err);
 
+TMatrixSolution compute_tmatrix_ex(
+    const mt::MuffinTinModel& mt,
+    const std::vector<double>& energies_ry,
+    const ContinuumOptions& opt,
+    int backend,
+    int precision,
+    int* out_backend_used,
+    int* out_precision_used,
+    int* out_promoted_l_count,
+    double* out_gpu_ms,
+    double* out_peak_vram_mb,
+    double* out_max_unitarity_err,
+    int* out_err);
+
 int solve_custom_potential_continuum(
     size_t nr,
     const double* r_bohr,

@@ -767,7 +767,7 @@ def run_m9_xc_and_scaling() -> dict[str, Any]:
     tpp2m = _tpp2m_cu_imfp_angstrom(e_grid)
 
     # Disordered scaling benchmark in fresh Python subprocesses so Peak RSS (ru_maxrss) is isolated cleanly per N!
-    n_targets = [10, 50, 200, 500]
+    n_targets = [10, 50, 200, 500, 1000]
     scaling_rows = []
     for n_at in n_targets:
         print(f"    M9 scaling subprocess N={n_at} (sigma=0.08 A)...", flush=True)
@@ -792,8 +792,12 @@ rss_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
 det = float(np.max(np.abs(res1.tmatrix.table[0][0].t - res2.tmatrix.table[0][0].t)))
 print(json.dumps({{"n": {n_at}, "n_proto": int(res1.muffintin.n_prototypes), "cold_s": t_cold, "warm_s": t_warm, "peak_rss_mb": rss_mb, "bitwise_diff": det}}))
 """
-        proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
-        scaling_rows.append(json.loads(proc.stdout.strip().splitlines()[-1]))
+        try:
+            proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True, timeout=180)
+            scaling_rows.append(json.loads(proc.stdout.strip().splitlines()[-1]))
+        except subprocess.TimeoutExpired:
+            print(f"    M9 N={n_at} exceeded 180s timeout; stopping scaling ladder cleanly.", flush=True)
+            break
 
     return {
         "rs_int_bohr": float(rs_int),
@@ -837,6 +841,13 @@ def write_report(data: dict[str, Any], out_md: pathlib.Path) -> None:
         f"| **M7A (MsSpec)** | `W(001) W 4f` @ 500 eV (`f -> d,g`) | 1D theta (0-76) | `{m7['w4f_msspec']['rf_theta_I']['R_P']:.4f}` | `{m7['w4f_msspec']['rf_theta_chi']['R_P']:.4f}` | `{m7['w4f_msspec']['rf_theta_I']['R_1']:.4f}` | `{m7['w4f_msspec']['rf_theta_I']['pearson_r']:.4f}` |",
         f"| **M7B (EDAC CDAD)** | 50-at `Cu(001) 2p` (`LCP - RCP`) | Phase-sign asym `A_CDAD` | — | — | sign={m7['cdad_sign_agreement_frac']:.2f} | **`{m7['cdad_pearson_r']:.4f}`** |",
         f"| **M8 (EDAC LEED)** | 14-at `Cu(001)` (0,0) beam (`50..250 eV`) | `I(V)` curve | `{m8['leed_rfactors']['R_P']:.4f}` | — | `{m8['leed_rfactors']['R_1']:.4f}` | `{m8['leed_rfactors']['pearson_r']:.4f}` |",
+    ]
+    if "M10_feff6l_cu55" in data:
+        m10 = data["M10_feff6l_cu55"]
+        lines.append(
+            f"| **M10 (FEFF6L)** | 55-at `Cu(fcc) 1s` (`21.9..1524 eV`) | Backscatter `|f(180)|` / Fwd `|f(0)|` | `{m10['rf_bwd_180deg']['R_P']:.4f}` / `{m10['rf_fwd_0deg']['R_P']:.4f}` | — | `{m10['rf_bwd_180deg']['R_1']:.4f}` / `{m10['rf_fwd_0deg']['R_1']:.4f}` | `{m10['rf_bwd_180deg']['pearson_r']:.4f}` / `{m10['rf_fwd_0deg']['pearson_r']:.4f}` |"
+        )
+    lines += [
         "",
         "## M2 Experimental ARPEFS Anchor (`excupk01.txt` $\\chi_{\\mathrm{exp}}$)",
         f"- `MSCD Native` vs `Exp`: `R_P(chi) = {m2['rf_nat_vs_exp_chi']['R_P']:.4f}`, `r = {m2['rf_nat_vs_exp_chi']['pearson_r']:.4f}`",
@@ -897,6 +908,13 @@ def main() -> None:
     print("[9/9] Running M9: 5 XC modes + TPP-2M IMFP + N=10..1000 scaling & RSS...", flush=True)
     m9 = run_m9_xc_and_scaling()
 
+    m10 = None
+    feff_bin = REPO_ROOT / "build" / "feff6l"
+    if feff_bin.exists():
+        print("[10/10] Running M10: FEFF6L 55-atom Cu(fcc) parity benchmark...", flush=True)
+        subprocess.run([sys.executable, str(REPO_ROOT / "benchmarks" / "run_feff6l_benchmark.py")], check=True)
+        m10 = json.loads((REPO_ROOT / "benchmarks" / "feff6l_benchmark_results.json").read_text(encoding="utf-8"))
+
     results = {
         "taris_version": taris.__version__,
         "M1A_msspec_cu001_42atoms": m1a,
@@ -910,6 +928,8 @@ def main() -> None:
         "M8_xas_and_leed": m8,
         "M9_xc_and_scaling": m9,
     }
+    if m10 is not None:
+        results["M10_feff6l_cu55"] = m10
     json_path = REPO_ROOT / "benchmarks" / "v011_bulletproof_results.json"
     md_path = REPO_ROOT / "benchmarks" / "v011_bulletproof_report.md"
     json_path.write_text(json.dumps(results, indent=2), encoding="utf-8")

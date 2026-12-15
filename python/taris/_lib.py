@@ -388,7 +388,86 @@ def _load_lib() -> ctypes.CDLL:
     ]
     lib.taris_solve_custom_continuum.restype = ctypes.c_int
 
+    # v0.1.2 Consumer GPU (CUDA sm_86) & Telemetry bindings
+    lib.taris_gpu_available.argtypes = []
+    lib.taris_gpu_available.restype = ctypes.c_int
+
+    lib.taris_gpu_device_info.argtypes = [
+        ctypes.c_char_p,
+        ctypes.c_size_t,
+        c_int_p,
+        c_int_p,
+        c_dbl_p,
+    ]
+    lib.taris_gpu_device_info.restype = ctypes.c_int
+
+    c_tel_p = ctypes.POINTER(C_TarisTelemetry)
+
+    lib.taris_build_muffintin_ex.argtypes = [
+        ctypes.c_size_t,
+        c_int_p,
+        c_dbl_p,
+        c_dbl_p,
+        c_dbl_p,
+        c_int_p,
+        c_dbl_p,
+        c_int_p,
+        pass_char_pp,
+        c_dbl_p,
+        ctypes.c_int,
+        ctypes.c_double,
+        ctypes.c_double,
+        ctypes.c_double,
+        ctypes.c_int,
+        ctypes.c_int,
+        c_tel_p,
+        c_int_p,
+    ]
+    lib.taris_build_muffintin_ex.restype = c_void_p
+
+    lib.taris_compute_tmatrix_ex.argtypes = [
+        c_void_p,
+        ctypes.c_size_t,
+        c_dbl_p,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_double,
+        ctypes.c_double,
+        ctypes.c_int,
+        ctypes.c_int,
+        c_tel_p,
+        c_int_p,
+    ]
+    lib.taris_compute_tmatrix_ex.restype = c_void_p
+
     return lib
+
+
+class C_TarisTelemetry(ctypes.Structure):
+    _fields_ = [
+        ("backend_used", ctypes.c_int),
+        ("precision_used", ctypes.c_int),
+        ("promoted_l_count", ctypes.c_int),
+        ("mt_gpu_ms", ctypes.c_double),
+        ("cont_gpu_ms", ctypes.c_double),
+        ("peak_vram_mb", ctypes.c_double),
+        ("max_unitarity_err", ctypes.c_double),
+    ]
+
+    def to_dict(self) -> dict[str, int | float | str]:
+        be_names = {0: "cpu", 1: "gpu"}
+        prec_names = {0: "fp64", 1: "fp32", 2: "mixed", 3: "tensor_fp16"}
+        return {
+            "backend_used": be_names.get(int(self.backend_used), str(self.backend_used)),
+            "precision_used": prec_names.get(int(self.precision_used), str(self.precision_used)),
+            "promoted_l_count": int(self.promoted_l_count),
+            "mt_gpu_ms": float(self.mt_gpu_ms),
+            "cont_gpu_ms": float(self.cont_gpu_ms),
+            "peak_vram_mb": float(self.peak_vram_mb),
+            "max_unitarity_err": float(self.max_unitarity_err),
+        }
 
 
 _LIB = _load_lib()
@@ -400,3 +479,32 @@ def get_lib() -> ctypes.CDLL:
 
 def version() -> str:
     return _LIB.taris_version_string().decode("ascii")
+
+
+def gpu_available() -> bool:
+    return bool(_LIB.taris_gpu_available())
+
+
+def gpu_device_info() -> dict[str, object]:
+    if not gpu_available():
+        return {"available": False, "name": "", "sm_major": 0, "sm_minor": 0, "vram_mb": 0.0}
+    buf = ctypes.create_string_buffer(256)
+    maj = ctypes.c_int(0)
+    minor = ctypes.c_int(0)
+    vram = ctypes.c_double(0.0)
+    rc = _LIB.taris_gpu_device_info(
+        buf,
+        ctypes.sizeof(buf),
+        ctypes.byref(maj),
+        ctypes.byref(minor),
+        ctypes.byref(vram),
+    )
+    if rc != 0:
+        return {"available": False, "name": "", "sm_major": 0, "sm_minor": 0, "vram_mb": 0.0}
+    return {
+        "available": True,
+        "name": buf.value.decode("utf-8", errors="replace"),
+        "sm_major": int(maj.value),
+        "sm_minor": int(minor.value),
+        "vram_mb": float(vram.value),
+    }

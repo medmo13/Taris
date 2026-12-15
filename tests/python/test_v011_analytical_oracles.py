@@ -113,6 +113,26 @@ class TestTier0AnalyticalAndMMS(unittest.TestCase):
             self.assertGreater(r_d, 0.10)
             self.assertLess(r_d, 0.22)
 
+    def test_9_feff6l_cu_55atom_parity(self) -> None:
+        import json
+        import pathlib
+        import subprocess
+        import sys
+
+        feff_bin = pathlib.Path(__file__).resolve().parents[2] / "build" / "feff6l"
+        feff_inp = pathlib.Path("/home/mohammed/Desktop/REAL-WORK/med_spec/spec_CODES/Feff6ldist/feff.inp")
+        if not feff_bin.exists() or not feff_inp.exists():
+            self.skipTest("FEFF6L binary or feff.inp not available locally")
+
+        bench_py = pathlib.Path(__file__).resolve().parents[2] / "benchmarks" / "run_feff6l_benchmark.py"
+        out_json = pathlib.Path(__file__).resolve().parents[2] / "benchmarks" / "feff6l_benchmark_results.json"
+        subprocess.run([sys.executable, str(bench_py)], check=True, capture_output=True, text=True)
+        d = json.loads(out_json.read_text(encoding="utf-8"))
+        self.assertLess(d["rf_bwd_180deg"]["R_P"], 0.08)
+        self.assertGreater(d["rf_bwd_180deg"]["pearson_r"], 0.95)
+        self.assertGreater(d["rf_fwd_0deg"]["pearson_r"], 0.95)
+        self.assertLess(abs(d["taris_bulk_rmt_ang"] - d["feff_bulk_rmt_ang"]), 0.01)
+
 
 if __name__ == "__main__":
     unittest.main()

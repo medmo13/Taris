@@ -12,6 +12,7 @@ REPORT_DIR = pathlib.Path(__file__).resolve().parent
 TARIS_ROOT = REPORT_DIR.parents[1]
 TIER0_JSON = TARIS_ROOT / "benchmarks" / "tier0_analytical_results.json"
 V011_JSON = TARIS_ROOT / "benchmarks" / "v011_bulletproof_results.json"
+V012_JSON = TARIS_ROOT / "benchmarks" / "v012_gpu_results.json"
 
 
 def _fmt_sci(val: float, digits: int = 2) -> str:
@@ -27,7 +28,7 @@ def _m(name: str, value: str) -> str:
     return f"\\newcommand{{\\{name}}}{{{value}}}"
 
 
-def write_numbers_tex(t0: dict, v: dict, out_path: pathlib.Path) -> None:
+def write_numbers_tex(t0: dict, v: dict, g: dict | None, out_path: pathlib.Path) -> None:
     o1 = t0["oracle_1_complex_optical_square_well"]
     o2 = t0["oracle_2_dirac_square_well"]
     o3 = t0["oracle_3_hydrogenic_coulomb"]
@@ -180,6 +181,74 @@ def write_numbers_tex(t0: dict, v: dict, out_path: pathlib.Path) -> None:
         ])
     lines.append(_m("MNineRsInt", f"{m9['rs_int_bohr']:.3f}"))
 
+    if "M10_feff6l_cu55" in v:
+        m10 = v["M10_feff6l_cu55"]
+        lines.extend([
+            _m("MTenFeffWall", f"{m10['feff_wall_s']:.3f}"),
+            _m("MTenTarWall", f"{m10['taris_wall_s']:.3f}"),
+            _m("MTenFeffRmt", f"{m10['feff_bulk_rmt_ang']:.3f}"),
+            _m("MTenTarRmt", f"{m10['taris_bulk_rmt_ang']:.4f}"),
+            _m("MTenFeffRs", f"{m10['feff_rs_int']:.3f}"),
+            _m("MTenTarRs", f"{m10['taris_rs_int']:.3f}"),
+            _m("MTenBwdRP", f"{m10['rf_bwd_180deg']['R_P']:.4f}"),
+            _m("MTenBwdROne", f"{m10['rf_bwd_180deg']['R_1']:.4f}"),
+            _m("MTenBwdPear", f"{m10['rf_bwd_180deg']['pearson_r']:.4f}"),
+            _m("MTenFwdRP", f"{m10['rf_fwd_0deg']['R_P']:.4f}"),
+            _m("MTenFwdROne", f"{m10['rf_fwd_0deg']['R_1']:.4f}"),
+            _m("MTenFwdPear", f"{m10['rf_fwd_0deg']['pearson_r']:.4f}"),
+            _m("MTenMeanDt", f"{m10['mean_abs_dt_overall']:.4f}"),
+        ])
+
+    if g:
+        dev = g["gpu_device"]
+        lines.extend([
+            _m("GpuVer", g.get("taris_version", "0.1.2")),
+            _m("GpuName", dev["name"]),
+            _m("GpuSm", f"{dev['sm_major']}.{dev['sm_minor']}"),
+            _m("GpuVramTotal", f"{dev['vram_mb']:.0f}"),
+        ])
+        a_map = {r["precision"]: r for r in g["suite_a_stereogram"]["rows"]}
+        for pkey, tag in [("fp64", "FpSixFour"), ("fp32", "FpThreeTwo"), ("mixed", "Mix"), ("tensor_fp16", "FpOneSix")]:
+            r = a_map[pkey]
+            lines.extend([
+                _m(f"GpuADt{tag}", _fmt_sci(r["max_dt_all"])),
+                _m(f"GpuAREone{tag}", _fmt_sci(r["rel_e1_err"])),
+                _m(f"GpuARPLow{tag}", _fmt_sci(r["stereo_100ev"]["R_P"])),
+                _m(f"GpuARPHigh{tag}", _fmt_sci(r["stereo_1200ev"]["R_P"])),
+                _m(f"GpuAProm{tag}", str(r["telemetry"]["promoted_l_count"])),
+            ])
+        b_map = {r["label"]: r for r in g["suite_b_feff_37e"]["rows"]}
+        b_omp = b_map["cpu_omp"]["warm_s"]
+        b_1t = b_map["cpu_1t"]["warm_s"]
+        lines.extend([
+            _m("GpuBCpuOneT", f"{b_1t:.3f}"),
+            _m("GpuBCpuOmp", f"{b_omp:.3f}"),
+        ])
+        for lbl, tag in [("gpu_fp64", "FpSixFour"), ("gpu_fp32", "FpThreeTwo"), ("gpu_mixed", "Mix"), ("gpu_tensor_fp16", "FpOneSix")]:
+            r = b_map[lbl]
+            lines.extend([
+                _m(f"GpuBWarm{tag}", f"{r['warm_s']:.3f}"),
+                _m(f"GpuBSpOmp{tag}", f"{b_omp / r['warm_s']:.1f}"),
+                _m(f"GpuBSpOneT{tag}", f"{b_1t / r['warm_s']:.1f}"),
+            ])
+        c_rows = g["suite_c_scaling"]["rows"]
+        c_map = {(r["n"], r["label"]): r for r in c_rows}
+        c500_omp = c_map[(500, "cpu_omp")]["warm_s"]
+        lines.extend([
+            _m("GpuCFiveCpuWarm", f"{c500_omp:.2f}"),
+            _m("GpuCFiveCpuRss", f"{c_map[(500, 'cpu_omp')]['rss_mb']:.1f}"),
+        ])
+        for nval, ntag in [(500, "Five"), (1000, "Thou")]:
+            for lbl, ptag in [("gpu_fp64", "FpSixFour"), ("gpu_fp32", "FpThreeTwo"), ("gpu_mixed", "Mix"), ("gpu_tensor_fp16", "FpOneSix")]:
+                r = c_map[(nval, lbl)]
+                lines.extend([
+                    _m(f"GpuC{ntag}Warm{ptag}", f"{r['warm_s']:.3f}"),
+                    _m(f"GpuC{ntag}Rss{ptag}", f"{r['rss_mb']:.1f}"),
+                    _m(f"GpuC{ntag}Vram{ptag}", f"{r['telemetry']['peak_vram_mb']:.1f}"),
+                ])
+        lines.append(_m("GpuCFiveSpFpThreeTwo", f"{c500_omp / c_map[(500, 'gpu_fp32')]['warm_s']:.1f}"))
+        lines.append(_m("GpuCThouPromMix", str(c_map[(1000, "gpu_mixed")]["telemetry"]["promoted_l_count"])))
+
     out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"Wrote {out_path} ({len(lines)} lines)")
 
@@ -187,7 +256,8 @@ def write_numbers_tex(t0: dict, v: dict, out_path: pathlib.Path) -> None:
 def main() -> None:
     t0 = json.loads(TIER0_JSON.read_text(encoding="utf-8"))
     v = json.loads(V011_JSON.read_text(encoding="utf-8"))
-    write_numbers_tex(t0, v, REPORT_DIR / "numbers_v011.tex")
+    g = json.loads(V012_JSON.read_text(encoding="utf-8")) if V012_JSON.exists() else None
+    write_numbers_tex(t0, v, g, REPORT_DIR / "numbers_v011.tex")
     tex_file = REPORT_DIR / "taris_v011_verification_report.tex"
     if tex_file.exists():
         for pass_num in (1, 2):

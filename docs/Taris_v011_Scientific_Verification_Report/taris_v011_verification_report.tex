@@ -27,8 +27,8 @@
 \newcommand{\Vzero}{V_0}
 \newcommand{\Sig}{\Sigma_{\mathrm{HL}}}
 
-\title{\textbf{First-Principles Analytical Verification, Cross-Code Truth-Value Audit, and Thesis Architecture for \Taris{}~(\code{v0.1.1} Candidate)}}
-\author{Mohammed Benaissa \\ \small Technical Verification \& Research Monograph (tested on package \code{v\TarisVersion})}
+\title{\textbf{First-Principles Analytical Verification, Cross-Code Truth-Value Audit, and Consumer GPU Acceleration for \Taris{}~v\GpuVer{}}}
+\author{Mohammed Benaissa \\ \small Technical Verification \& Research Monograph (OpenMP + CUDA \code{sm\_86} build \code{v\GpuVer})}
 \date{December 15, 2026}
 
 \begin{document}
@@ -155,6 +155,7 @@ With mathematical correctness verified at Tier~0, \Taris{} was tested as a drop-
     M7A (\MsSpec{}) & \code{W(001) 4f} @ 500 eV & 1D $\theta$ ($f \to d,g$) & \MSevenARP & \MSevenARPChi & \MSevenAROne & \MSevenAPear \\
     M7B (\EDAC{} CDAD) & 50-at \code{Cu(001) 2p}, $\phi=25^\circ$ & \code{LCP - RCP} asym & --- & --- & $\mathrm{sign}=\MSevenBSign$ & \textbf{\MSevenBPear} \\
     M8 (\EDAC{} LEED) & 14-at \code{Cu(001)} (0,0) beam & $I(V)$ ($50\text{--}250\,\mathrm{eV}$) & \textbf{\MEightLeedRP} & --- & \MEightLeedROne & \textbf{\MEightLeedPear} \\
+    M10 (\FEFF{}6L) & 55-at \code{Cu(fcc) 1s} ($21.9\text{--}1524\,\mathrm{eV}$) & Back / Fwd $|f(\theta)|$ & \MTenBwdRP\ / \MTenFwdRP & --- & \MTenBwdROne\ / \MTenFwdROne & \MTenBwdPear\ / \MTenFwdPear \\
     \bottomrule
   \end{tabular}}
 \end{table}
@@ -235,6 +236,13 @@ To contextualize \Taris{}~(\code{v0.1.1}) against established $t$-matrix and rad
 
 \noindent\textbf{How \Taris{}'s Compendium Trajectory Overtakes \FEFF{}:} Rather than rebuilding \FEFF{}'s spherical-muffin-tin SCF loop inside legacy file-bound Fortran, \Taris{}~\code{v0.7.0} (\code{taris\_ideas\_compendium.pdf}) bypasses the spherical muffin-tin approximation directly by ingesting volumetric 3D self-consistent DFT potentials and charge densities (\code{CHGCAR}/\code{LOCPOT}/\code{.cube}) to emit full-potential $t_{LL'}$, bounded Siegel contractions $S$, and structural derivatives $\partial t / \partial \vect{R}_i$, built atop the \code{v0.2.0}--\code{v0.6.0} Chebyshev self-energy, core-jumping, spectral $R$-matrix, Morton FMM, \code{AVX2} assembly, and \code{FP64}--\code{FP16} Tensor-Core stack.
 
+\begin{figure*}[!htb]
+  \centering
+  \includegraphics[width=0.95\textwidth]{fig5_feff6l_vs_taris.png}
+  \caption{\code{M10} Live parity benchmark between \Taris{}~v\TarisVersion{} (OpenMP \code{FP64}, \MTenTarWall\,s) and compiled \code{Feff6ldist} (\code{feff6L.f}, \MTenFeffWall\,s) on the 55-atom \code{Cu(fcc) 1s} cluster ($R_{\mathrm{MT}} = \MTenTarRmt\,\text{\AA}$ vs.\ $\MTenFeffRmt\,\text{\AA}$). \textbf{(a)}~Forward focusing $|f(0^\circ,E)|$ ($r=\MTenFwdPear$). \textbf{(b)}~EXAFS backscattering $|f(\pi,E)|$ ($R_P=\MTenBwdRP, r=\MTenBwdPear$). \textbf{(c)}~Partial-wave spectrum at $E=111.1\,\mathrm{eV}$. \textbf{(d)}~Mean $|\Delta(e^{\ii\delta_\ell}\sin\delta_\ell)|$ across $\ell\le 8$ (overall mean \MTenMeanDt).}
+  \label{fig:m10}
+\end{figure*}
+
 \section{Self-Energy Models, IMFP \& Disordered Scaling (\code{M9})}
 \label{sec:m9}
 
@@ -247,7 +255,7 @@ To contextualize \Taris{}~(\code{v0.1.1}) against established $t$-matrix and rad
 
 Figure~\ref{fig:m9}(a)--(c) confirms physically consistent behaviour across all five self-energy models: static $X\alpha$ stays constant near $-7.2\,\mathrm{eV}$, Dirac--Hara weakens smoothly toward zero at high kinetic energy, Hedin--Lundqvist exhibits the plasmon-pole damping peak near $\sim 55\text{--}60\,\mathrm{eV}$, and the derived IMFP tracks the \code{TPP-2M} curve closely in the $100\text{--}400\,\mathrm{eV}$ PED regime (divergence below $\sim 50\,\mathrm{eV}$ and slightly longer $\lambda$ above $500\,\mathrm{eV}$ reflect free-electron jellium vs.\ $d$-band optical data in \code{TPP-2M}).
 
-Table~\ref{tab:scaling} documents isolated-subprocess performance on thermally disordered \code{Cu} clusters ($\sigma = 0.08\,\text{\AA}$), where symmetry collapses and every atom requires its own prototype ($N_{\mathrm{proto}} = N$). All runs achieve exact bitwise determinism ($\max|\Delta t| = 0.00$). However, wall time grows superlinearly from $\MNineTenCold\,\mathrm{s}$ ($N=10$) to $\MNineTwoHunCold\,\mathrm{s}$ ($N=200$) and $\MNineFiveHunCold\,\mathrm{s}$ ($N=500$, Peak RSS $\MNineFiveHunRSS\,\mathrm{MB}$), and an earlier $N=1000$ run exceeded $13\,\mathrm{min}$ across its cold/warm pair because current \code{v0.1.1} Mattheiss density superposition evaluates $O(N_{\mathrm{proto}} \cdot N)$ overlaps without spatial cell pruning or SIMD kernels.
+Table~\ref{tab:scaling} documents isolated-subprocess OpenMP performance on thermally disordered \code{Cu} clusters ($\sigma = 0.08\,\text{\AA}$), where symmetry collapses and every atom requires its own prototype ($N_{\mathrm{proto}} = N$). Enabling OpenMP across independent prototypes and $(E, \text{proto})$ channels accelerates $N=500$ by $>5\times$ ($\MNineFiveHunCold\,\mathrm{s}$ cold, $\MNineFiveHunWarm\,\mathrm{s}$ warm, Peak RSS $\MNineFiveHunRSS\,\mathrm{MB}$) with exact deterministic reduction ($\max|\Delta t| = 0.00$), while $N=1000$ still exceeds the $180\,\mathrm{s}$ cap under runtime Gauss--Legendre + $O(N_{\mathrm{proto}}\cdot N)$ overlaps (motivating \code{v0.1.2} Consumer GPU + \code{v0.2.0}--\code{v0.5.0}).
 
 \begin{table}[!htb]
   \centering
@@ -265,6 +273,44 @@ Table~\ref{tab:scaling} documents isolated-subprocess performance on thermally d
     \bottomrule
   \end{tabular}
 \end{table}
+
+\section{Consumer GPU (\code{CUDA sm\_86}) Acceleration \& Precision Hierarchy (\code{v0.1.2})}
+\label{sec:v012_gpu}
+
+To eliminate the \code{M9} CPU scaling wall without sacrificing consumer workstation accessibility, \Taris{}~\code{v\GpuVer} introduces an optional \code{CUDA sm\_86} + \code{cuBLAS} GPU backend targeting desktop and laptop Ampere hardware (\GpuName{}, SM~\GpuSm{}, \GpuVramTotal\,MiB VRAM, where \code{FP64} throughput is throttled to $1{:}64$ relative to \code{FP32} while \code{FP32} and \code{TF32}/\code{FP16} Tensor Cores dominate). Four selectable numerical profiles---exact \code{fp64}, single-precision \code{fp32}, \code{mixed} (\code{TF32} Tensor-Core Mattheiss + auto-$\ell$ continuum promotion), and \code{tensor\_fp16} (\code{FP16} Tensor-Core Mattheiss with dynamic scaling + auto-$\ell$ promotion)---are coupled to two core-safe architectural principles:
+\begin{enumerate}
+  \item \textbf{Perturbation-Split Mattheiss--L\"owdin Superposition:} Each site retains its exact \code{FP64} isolated-atom Coulomb potential $V_{\mathrm{atom}}(r)$ and radial charge $\rho_{\mathrm{atom}}(r)$ (preserving 100\% of the $-2Z/r$ nuclear cusp in double precision). The GPU computes only the smooth interatomic environment increment $\Delta V_{\mathrm{env}}(r)$ and volumetric density $\Delta\rho_{\mathrm{vol}}(r) = \Delta\rho_{\mathrm{rad}}(r)/(4\pi r^2)$ up to $r \le r_{\mathrm{WS}}$ (strictly avoiding neighbor nuclear cusps and $r^2$ small-$r$ underflow in \code{FP16}), either directly in \code{fp64}/\code{fp32} or via $M=128$-node logarithmic basis factorization $\Delta\mat{V} = \mat{W}\,\mat{B}$ dispatched to Ampere \code{cublasGemmEx} Tensor Cores.
+  \item \textbf{Overflow-Safe Continuum RK4 with Auto-$\ell$ Centrifugal Gating:} Complex self-energy evaluation (\code{eval\_vopt\_kernel}) and batched $(E, \text{proto}, \ell, \kappa)$ RK4 integration execute in parallel across GPU threads using Smith's overflow-safe complex division, \code{1e10} \code{FP32} renormalization thresholds, and cancellation-free small-$x$ Hedin--Lundqvist $\mathrm{log1p}$ evaluation. In \code{mixed} and \code{tensor\_fp16} profiles, high angular-momentum channels ($\ell > 14$) are automatically promoted to \code{FP64} to protect the centrifugal barrier $\ell(\ell+1)/r^2$ at $1200\,\mathrm{eV}$ and above.
+\end{enumerate}
+
+\begin{figure*}[!htb]
+  \centering
+  \includegraphics[width=0.96\textwidth]{fig6_v012_gpu_accuracy_and_scaling.png}
+  \caption{Consumer \code{CUDA sm\_86} (\GpuName{}) validation and scaling across all four \Taris{}~\code{v\GpuVer} GPU precision tiers. \textbf{(a)}~Disordered \code{Cu} ($\sigma=0.08\,\text{\AA}$) warm wall-clock scaling for $N=10\dots 1000$ unique prototypes (\code{N=1000} exceeds $180\,\mathrm{s}$ on CPU OpenMP). \textbf{(b)}~Warm speedups over multi-core CPU OpenMP on the 55-atom 37-energy \code{Cu} scan and $N=500$ disordered \code{Cu}. \textbf{(c)}~Precision parity vs.\ CPU \code{FP64} for partial waves ($\max|\Delta t_\ell|$) and 42-atom \MsSpec{} \code{Cu 2p} 2D stereograms at $100$ and $1200\,\mathrm{eV}$. \textbf{(d)}~Isolated subprocess Peak Host RSS (\code{VmHWM}) vs.\ Peak GPU VRAM up to $N=1000$.}
+  \label{fig:v012_gpu}
+\end{figure*}
+
+Table~\ref{tab:v012_gpu} and Fig.~\ref{fig:v012_gpu} report verified isolated-subprocess measurements across all precision tiers. Even \code{tensor\_fp16} preserves 2D photoelectron diffraction stereograms down to Pendry $R_P = \GpuARPLowFpOneSix$ at $100\,\mathrm{eV}$ and $\GpuARPHighFpOneSix$ at $1200\,\mathrm{eV}$ (promoting $\GpuAPromFpOneSix$ high-$\ell$ channels), while \code{gpu\_fp32} accelerates $N=500$ disordered \code{Cu} by $\GpuCFiveSpFpThreeTwo\times$ over multi-core CPU OpenMP ($\GpuCFiveWarmFpThreeTwo\,\mathrm{s}$ vs.\ $\GpuCFiveCpuWarm\,\mathrm{s}$) and completes $N=1000$ disordered prototypes in $\GpuCThouWarmFpThreeTwo\,\mathrm{s}$ using just $\GpuCThouRssFpThreeTwo\,\mathrm{MiB}$ host RAM and $\GpuCThouVramFpThreeTwo\,\mathrm{MiB}$ VRAM.
+
+\begin{table*}[!htb]
+  \centering
+  \caption{\Taris{}~\code{v\GpuVer} Consumer GPU (\GpuName{}, SM~\GpuSm{}) accuracy, 42-atom 2D stereogram $R_P$, 37-energy scan, and disordered \code{Cu} scaling.}
+  \label{tab:v012_gpu}
+  \scriptsize
+  \setlength{\tabcolsep}{4pt}
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{lccccccc}
+    \toprule
+    Profile & 42-at $\max|\Delta t|$ & 2D $R_P$ (100 eV) & 2D $R_P$ (1200 eV) & 37-$E$ Scan (s) & $N=500$ Warm (s) & $N=1000$ Warm (s) & VRAM$_{1000}$ / RSS$_{1000}$ (MiB) \\
+    \midrule
+    \code{cpu\_omp} (\code{FP64}) & ref ($0$) & ref ($0$) & ref ($0$) & \GpuBCpuOmp & \GpuCFiveCpuWarm & $>180$ (timeout) & $0.0$ / $1110.1$ ($N=500$) \\
+    \code{gpu\_fp64} & $\GpuADtFpSixFour$ & $\GpuARPLowFpSixFour$ & $\GpuARPHighFpSixFour$ & \GpuBWarmFpSixFour & \GpuCFiveWarmFpSixFour & \GpuCThouWarmFpSixFour & \GpuCThouVramFpSixFour{} / \GpuCThouRssFpSixFour \\
+    \code{gpu\_fp32} & $\GpuADtFpThreeTwo$ & $\GpuARPLowFpThreeTwo$ & $\GpuARPHighFpThreeTwo$ & \GpuBWarmFpThreeTwo & \GpuCFiveWarmFpThreeTwo & \GpuCThouWarmFpThreeTwo & \GpuCThouVramFpThreeTwo{} / \GpuCThouRssFpThreeTwo \\
+    \code{gpu\_mixed} (\code{TF32}+auto-$\ell$) & $\GpuADtMix$ & $\GpuARPLowMix$ & $\GpuARPHighMix$ & \GpuBWarmMix & \GpuCFiveWarmMix & \GpuCThouWarmMix & \GpuCThouVramMix{} / \GpuCThouRssMix \\
+    \code{gpu\_tensor\_fp16} (+auto-$\ell$) & $\GpuADtFpOneSix$ & $\GpuARPLowFpOneSix$ & $\GpuARPHighFpOneSix$ & \GpuBWarmFpOneSix & \GpuCFiveWarmFpOneSix & \GpuCThouWarmFpOneSix & \GpuCThouVramFpOneSix{} / \GpuCThouRssFpOneSix \\
+    \bottomrule
+  \end{tabular}}
+\end{table*}
 
 \section{\Taris{} Agile Roadmap \& Publishable Thesis Architecture (Compendium-Grounded)}
 \label{sec:thesis}
@@ -313,6 +359,6 @@ Alongside Engine~1 (\Taris{} \code{v0.2.0}--\code{v0.7.0}), the Research Compend
   \item \textbf{Thesis Chapter 4 (Compendium Papers~G \& H — Evolutionary Non-KKR \code{FP8} Solvers \& Lean-4 Certificates):} Deliver the converged Gen-3 non-KKR multiple-scattering architecture (\code{G3-C15}/\code{G3-C16}) backed by formal Lean-4 mathematical guarantees, culminating in user-approved \code{Taris v1.0.0}.
 \end{enumerate}
 
-\noindent\textbf{Ready State for Tagging \code{v0.1.1} \& Starting \code{v0.2.0}:} Both baseline questions surfaced in our initial audit---\code{fort.55} principal square-root branch alignment (\code{M3}/\code{M5}) and uniform-unit \code{M8 XAS} verification---are now diagnosed, fixed, and covered by \code{test\_8}, leaving \code{v0.1.1} ready for commit/tag approval before starting \code{v0.2.0} strictly along the Compendium ladder.
+\noindent\textbf{Ready State:} Core mathematical verification (\code{v0.1.1}) and Consumer \code{CUDA sm\_86} acceleration (\code{v0.1.2}) are implemented, regression-guarded by \code{test\_v012\_gpu.py} and Tier~0/cross-code suites, and ready for commit approval prior to drafting Publication~1 and advancing to \code{v0.2.0} along the Compendium ladder.
 
 \end{document}

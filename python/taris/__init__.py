@@ -9,7 +9,7 @@ from .constants import (
     RY_TO_EV,
     SPEED_OF_LIGHT_AU,
 )
-from ._lib import version
+from ._lib import gpu_available, gpu_device_info, version
 from .oracles import (
     coulomb_phase_shifts,
     phase_to_tmatrix,
@@ -28,8 +28,10 @@ from .atomic import (
     solve_atom,
 )
 from .muffintin import (
+    BackendMode,
     Cluster,
     MuffinTinResult,
+    PrecisionMode,
     PrototypePotential,
     XcType,
     build_muffintin,
@@ -53,11 +55,15 @@ from .radial import (
 from .calculator import Calculator, TarisResult
 from . import io
 
-__version__ = "0.1.0"
+__version__ = "0.1.2"
 
 __all__ = [
     "__version__",
     "version",
+    "gpu_available",
+    "gpu_device_info",
+    "BackendMode",
+    "PrecisionMode",
     "RY_TO_EV",
     "EV_TO_RY",
     "HARTREE_TO_EV",

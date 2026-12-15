@@ -1,10 +1,14 @@
 #include "taris/continuum.hpp"
+#include "taris/gpu.hpp"
 #include "taris/taris.h"
 
 #include <algorithm>
 #include <cmath>
 #include <complex>
 #include <vector>
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 
 namespace taris::detail {
 int complex_bessel_jy_impl(
@@ -579,9 +583,60 @@ TMatrixSolution compute_tmatrix(
     const std::vector<double>& energies_ry,
     const ContinuumOptions& opt,
     int* out_err) {
+    return compute_tmatrix_ex(
+        mt, energies_ry, opt, 0 /* Cpu */, 0 /* Fp64 */,
+        nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, out_err);
+}
+
+TMatrixSolution compute_tmatrix_ex(
+    const mt::MuffinTinModel& mt,
+    const std::vector<double>& energies_ry,
+    const ContinuumOptions& opt,
+    int backend,
+    int precision,
+    int* out_backend_used,
+    int* out_precision_used,
+    int* out_promoted_l_count,
+    double* out_gpu_ms,
+    double* out_peak_vram_mb,
+    double* out_max_unitarity_err,
+    int* out_err) {
+    if (out_backend_used) *out_backend_used = 0;
+    if (out_precision_used) *out_precision_used = precision;
+    if (out_promoted_l_count) *out_promoted_l_count = 0;
+    if (out_gpu_ms) *out_gpu_ms = 0.0;
+    if (out_peak_vram_mb) *out_peak_vram_mb = 0.0;
+    if (out_max_unitarity_err) *out_max_unitarity_err = 0.0;
+
     TMatrixSolution sol{};
     if (mt.prototypes.empty() || energies_ry.empty()) {
         if (out_err) *out_err = 1;
+        return sol;
+    }
+
+    bool use_gpu = false;
+    if (backend == 1 /* Gpu */) {
+        if (!taris::gpu::is_available()) {
+            if (out_err) *out_err = 90;
+            return sol;
+        }
+        use_gpu = true;
+    } else if (backend == 2 /* Auto */) {
+        use_gpu = taris::gpu::is_available() &&
+                  (energies_ry.size() * mt.prototypes.size() >= 16);
+    }
+
+    if (use_gpu) {
+        taris::gpu::GpuTelemetry tel{};
+        const int grc = taris::gpu::compute_tmatrix_gpu(mt, energies_ry, opt, precision, sol, &tel);
+        if (out_err) *out_err = grc;
+        if (grc != 0) return {};
+        if (out_backend_used) *out_backend_used = 1;
+        if (out_precision_used) *out_precision_used = tel.precision_used;
+        if (out_promoted_l_count) *out_promoted_l_count = tel.promoted_l_count;
+        if (out_gpu_ms) *out_gpu_ms = tel.cont_gpu_ms;
+        if (out_peak_vram_mb) *out_peak_vram_mb = tel.peak_vram_mb;
+        if (out_max_unitarity_err) *out_max_unitarity_err = tel.max_unitarity_err;
         return sol;
     }
 
@@ -605,20 +660,52 @@ TMatrixSolution compute_tmatrix(
             std::clamp(opt.max_tl, 0, 64));
     }
 
+    const int total = sol.n_energies * sol.n_prototypes;
+#ifdef _OPENMP
+#pragma omp parallel for schedule(dynamic) if(total > 1)
+#endif
+    for (int idx = 0; idx < total; ++idx) {
+        const int ie = idx / sol.n_prototypes;
+        const int ip = idx % sol.n_prototypes;
+        sol.table[static_cast<size_t>(idx)] = solve_prototype_continuum(
+            mt, ip, ie, energies_ry[static_cast<size_t>(ie)], opt, l_max_ke_override);
+    }
+
     int global_l = 0;
     for (int ie = 0; ie < sol.n_energies; ++ie) {
         for (int ip = 0; ip < sol.n_prototypes; ++ip) {
-            auto res = solve_prototype_continuum(mt, ip, ie, energies_ry[static_cast<size_t>(ie)], opt, l_max_ke_override);
+            const auto& res = sol.table[static_cast<size_t>(ie) * static_cast<size_t>(sol.n_prototypes) +
+                                        static_cast<size_t>(ip)];
             global_l = std::max(global_l, res.lmax_used);
             if (ip == 0) {
                 sol.k_eff_per_energy[static_cast<size_t>(ie)] = res.k_eff;
                 sol.v0_ry_per_energy[static_cast<size_t>(ie)] = res.v0_ry;
             }
-            sol.table[static_cast<size_t>(ie) * static_cast<size_t>(sol.n_prototypes) + static_cast<size_t>(ip)] =
-                std::move(res);
         }
     }
     sol.max_l_global = global_l;
+    if (out_max_unitarity_err) {
+        const bool is_real_pot = (opt.gamma_ry <= 0.0) && (
+            mt.xc == mt::XcType::XAlphaReal ||
+            mt.xc == mt::XcType::DiracHaraReal ||
+            mt.xc == mt::XcType::HedinLundqvistReal);
+        double max_u = 0.0;
+        for (const auto& entry : sol.table) {
+            for (const auto& ch : entry.channels) {
+                const double mag2 = std::norm(ch.t);
+                const double err = is_real_pot ? std::abs(ch.t.imag() - mag2)
+                                               : std::max(0.0, mag2 - ch.t.imag());
+                max_u = std::max(max_u, err);
+                if (opt.mode == RelativisticMode::SO && ch.l >= 1) {
+                    const double mag2m = std::norm(ch.t_minus);
+                    const double errm = is_real_pot ? std::abs(ch.t_minus.imag() - mag2m)
+                                                    : std::max(0.0, mag2m - ch.t_minus.imag());
+                    max_u = std::max(max_u, errm);
+                }
+            }
+        }
+        *out_max_unitarity_err = max_u;
+    }
     if (out_err) *out_err = 0;
     return sol;
 }

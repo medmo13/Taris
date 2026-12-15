@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pathlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Sequence
 
 import numpy as np
@@ -29,6 +29,7 @@ class TarisResult:
     spectroscopy: str
     xc: str
     level: str | None
+    telemetry: dict[str, object] = field(default_factory=dict)
 
     def export_msspec(
         self,
@@ -205,7 +206,7 @@ class TarisResult:
 
 
 class Calculator:
-    """High-level Taris calculator for clean-sheet FP64 scattering and radial integrals."""
+    """High-level Taris calculator for clean-sheet scattering and radial integrals (CPU / CUDA sm_86)."""
 
     def __init__(
         self,
@@ -220,6 +221,8 @@ class Calculator:
         radius_overlapping: float = 0.0,
         hydrogen_radius_angstrom: float = 0.9,
         alpha_xalpha: float = 2.0 / 3.0,
+        backend: str = "cpu",
+        precision: str = "fp64",
     ) -> None:
         self.spectroscopy = spectroscopy
         self.xc = xc
@@ -232,6 +235,8 @@ class Calculator:
         self.radius_overlapping = radius_overlapping
         self.hydrogen_radius_angstrom = hydrogen_radius_angstrom
         self.alpha_xalpha = alpha_xalpha
+        self.backend = backend
+        self.precision = precision
 
     def calculate(
         self,
@@ -271,6 +276,8 @@ class Calculator:
             radius_overlapping=self.radius_overlapping,
             hydrogen_radius_bohr=self.hydrogen_radius_angstrom * ANGSTROM_TO_BOHR,
             alpha_xalpha=self.alpha_xalpha,
+            backend=self.backend,
+            precision=self.precision,
         )
         tm = compute_tmatrix(
             mt,
@@ -281,6 +288,8 @@ class Calculator:
             max_tl=self.max_tl,
             tl_threshold=self.tl_threshold,
             gamma_ev=self.gamma_ev,
+            backend=self.backend,
+            precision=self.precision,
         )
 
         abs_proto = int(mt.atom_to_proto[cl.absorber_index])
@@ -294,6 +303,20 @@ class Calculator:
                 absorber_proto_idx=abs_proto,
             )
 
+        tel = {
+            "mt_backend_used": mt.telemetry.get("backend_used", "cpu"),
+            "cont_backend_used": tm.telemetry.get("backend_used", "cpu"),
+            "precision_used": tm.telemetry.get("precision_used", self.precision),
+            "promoted_l_count": tm.telemetry.get("promoted_l_count", 0),
+            "mt_gpu_ms": mt.telemetry.get("mt_gpu_ms", 0.0),
+            "cont_gpu_ms": tm.telemetry.get("cont_gpu_ms", 0.0),
+            "peak_vram_mb": max(
+                float(mt.telemetry.get("peak_vram_mb", 0.0)),
+                float(tm.telemetry.get("peak_vram_mb", 0.0)),
+            ),
+            "max_unitarity_err": float(tm.telemetry.get("max_unitarity_err", 0.0)),
+        }
+
         return TarisResult(
             cluster=cl,
             muffintin=mt,
@@ -303,4 +326,5 @@ class Calculator:
             spectroscopy=self.spectroscopy,
             xc=self.xc,
             level=hole_label,
+            telemetry=tel,
         )

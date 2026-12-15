@@ -1,12 +1,14 @@
 #include "taris/taris.h"
 #include "taris/atomic.hpp"
 #include "taris/continuum.hpp"
+#include "taris/gpu.hpp"
 #include "taris/muffintin.hpp"
 #include "taris/radial_integrals.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <cstring>
 #include <new>
 
 struct taris_atom_s {
@@ -257,6 +259,33 @@ taris_mt_t* taris_build_muffintin(
     double hydrogen_radius_bohr,
     double alpha_xalpha,
     int* out_err) {
+    return taris_build_muffintin_ex(
+        n_atoms, z, x_bohr, y_bohr, z_bohr, is_absorber, ionicity,
+        charge_relaxation, core_hole_labels, r_mt_override, xc_mode,
+        radius_overlapping, hydrogen_radius_bohr, alpha_xalpha,
+        TARIS_BACKEND_CPU, TARIS_PREC_FP64, nullptr, out_err);
+}
+
+taris_mt_t* taris_build_muffintin_ex(
+    size_t n_atoms,
+    const int* z,
+    const double* x_bohr,
+    const double* y_bohr,
+    const double* z_bohr,
+    const int* is_absorber,
+    const double* ionicity,
+    const int* charge_relaxation,
+    const char* const* core_hole_labels,
+    const double* r_mt_override,
+    int xc_mode,
+    double radius_overlapping,
+    double hydrogen_radius_bohr,
+    double alpha_xalpha,
+    int backend,
+    int precision,
+    taris_telemetry_t* out_tel,
+    int* out_err) {
+    if (out_tel) std::memset(out_tel, 0, sizeof(*out_tel));
     if (n_atoms == 0 || !z || !x_bohr || !y_bohr || !z_bohr) {
         if (out_err) *out_err = 1;
         return nullptr;
@@ -276,15 +305,29 @@ taris_mt_t* taris_build_muffintin(
         sites[i].r_mt_override_bohr = r_mt_override ? r_mt_override[i] : 0.0;
     }
     int err = 0;
-    auto model = taris::mt::build_muffintin_model(
+    int be_used = 0, prec_used = precision;
+    double gpu_ms = 0.0, peak_vram_mb = 0.0;
+    auto model = taris::mt::build_muffintin_model_ex(
         sites,
         static_cast<taris::mt::XcType>(xc_mode),
         radius_overlapping,
         hydrogen_radius_bohr,
         alpha_xalpha,
+        backend,
+        precision,
+        &be_used,
+        &prec_used,
+        &gpu_ms,
+        &peak_vram_mb,
         &err);
     if (out_err) *out_err = err;
     if (err != 0) return nullptr;
+    if (out_tel) {
+        out_tel->backend_used = be_used;
+        out_tel->precision_used = prec_used;
+        out_tel->mt_gpu_ms = gpu_ms;
+        out_tel->peak_vram_mb = peak_vram_mb;
+    }
     auto* handle = new (std::nothrow) taris_mt_t{std::move(model)};
     if (!handle && out_err) *out_err = -1;
     return handle;
@@ -385,6 +428,27 @@ taris_tmat_t* taris_compute_tmatrix(
     double tl_threshold,
     double gamma_ry,
     int* out_err) {
+    return taris_compute_tmatrix_ex(
+        mt, n_energies, energies_ry, rel_mode, lmax_mode, imposed_lmax,
+        max_tl, tl_threshold, gamma_ry, TARIS_BACKEND_CPU, TARIS_PREC_FP64,
+        nullptr, out_err);
+}
+
+taris_tmat_t* taris_compute_tmatrix_ex(
+    const taris_mt_t* mt,
+    size_t n_energies,
+    const double* energies_ry,
+    int rel_mode,
+    int lmax_mode,
+    int imposed_lmax,
+    int max_tl,
+    double tl_threshold,
+    double gamma_ry,
+    int backend,
+    int precision,
+    taris_telemetry_t* out_tel,
+    int* out_err) {
+    if (out_tel) std::memset(out_tel, 0, sizeof(*out_tel));
     if (!mt || n_energies == 0 || !energies_ry) {
         if (out_err) *out_err = 1;
         return nullptr;
@@ -399,9 +463,21 @@ taris_tmat_t* taris_compute_tmatrix(
 
     std::vector<double> e_vec(energies_ry, energies_ry + n_energies);
     int err = 0;
-    auto sol = taris::cont::compute_tmatrix(mt->model, e_vec, opt, &err);
+    int be_used = 0, prec_used = precision, promoted = 0;
+    double gpu_ms = 0.0, peak_vram_mb = 0.0, max_u = 0.0;
+    auto sol = taris::cont::compute_tmatrix_ex(
+        mt->model, e_vec, opt, backend, precision,
+        &be_used, &prec_used, &promoted, &gpu_ms, &peak_vram_mb, &max_u, &err);
     if (out_err) *out_err = err;
     if (err != 0) return nullptr;
+    if (out_tel) {
+        out_tel->backend_used = be_used;
+        out_tel->precision_used = prec_used;
+        out_tel->promoted_l_count = promoted;
+        out_tel->cont_gpu_ms = gpu_ms;
+        out_tel->peak_vram_mb = peak_vram_mb;
+        out_tel->max_unitarity_err = max_u;
+    }
     auto* handle = new (std::nothrow) taris_tmat_t{std::move(sol)};
     if (!handle && out_err) *out_err = -1;
     return handle;
@@ -570,6 +646,36 @@ int taris_solve_custom_continuum(
     if (out_e1_re) *out_e1_re = e1.real();
     if (out_e1_im) *out_e1_im = e1.imag();
     return rc;
+}
+
+int taris_gpu_available(void) {
+    return taris::gpu::is_available() ? 1 : 0;
+}
+
+int taris_gpu_device_info(
+    char* out_name,
+    size_t name_cap,
+    int* out_sm_major,
+    int* out_sm_minor,
+    double* out_vram_mb) {
+    std::string name;
+    int maj = 0, min = 0;
+    double vram = 0.0;
+    if (!taris::gpu::get_device_info(name, maj, min, vram)) {
+        if (out_name && name_cap > 0) out_name[0] = '\0';
+        if (out_sm_major) *out_sm_major = 0;
+        if (out_sm_minor) *out_sm_minor = 0;
+        if (out_vram_mb) *out_vram_mb = 0.0;
+        return 1;
+    }
+    if (out_name && name_cap > 0) {
+        std::strncpy(out_name, name.c_str(), name_cap - 1);
+        out_name[name_cap - 1] = '\0';
+    }
+    if (out_sm_major) *out_sm_major = maj;
+    if (out_sm_minor) *out_sm_minor = min;
+    if (out_vram_mb) *out_vram_mb = vram;
+    return 0;
 }
 
 }  // extern "C"

@@ -49,10 +49,11 @@ def _save_both(fig: plt.Figure, name: str) -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     p = OUT_DIR / name
     fig.savefig(p, dpi=180, bbox_inches="tight")
+    fig.savefig(p.with_suffix(".pdf"), bbox_inches="tight")
     plt.close(fig)
     if ARTIFACT_DIR.exists():
         shutil.copy2(p, ARTIFACT_DIR / name)
-    print(f"Saved {p}")
+    print(f"Saved {p} (+ .pdf)")
 
 
 def plot_fig0_tier0(t0: dict) -> None:
@@ -455,6 +456,88 @@ def plot_fig4_m9(d: dict) -> None:
     _save_both(fig, "fig4_m9_xc_modes_and_scaling.png")
 
 
+def _write_sidecar_csvs(t0: dict, d: dict) -> None:
+    import csv
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+
+    # fig0 CSV: MMS convergence + Oracle 1..4 summaries
+    with (OUT_DIR / "fig0_tier0_analytical_mms.csv").open("w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh)
+        w.writerow(["section", "x_label", "x_val", "y_num", "y_exact"])
+        for r in t0["oracle_1_complex_optical_square_well"]["per_energy"]:
+            w.writerow(["oracle1_t1_real", "energy_ev", r["energy_ev"], r["t_num_real"][1], r["t_exact_real"][1]])
+            w.writerow(["oracle1_t1_imag", "energy_ev", r["energy_ev"], r["t_num_imag"][1], r["t_exact_imag"][1]])
+        for e4, dn, de in zip(
+            t0["oracle_4_poschl_teller"]["energies_ev"],
+            t0["oracle_4_poschl_teller"]["delta_num_rad"],
+            t0["oracle_4_poschl_teller"]["delta_exact_rad"],
+        ):
+            w.writerow(["oracle4_poschl_teller", "energy_ev", e4, dn, de])
+        for hv, en in zip(t0["oracle_6_mms_convergence"]["h_vals"], t0["oracle_6_mms_convergence"]["errs_nr"]):
+            w.writerow(["oracle6_mms_nr", "step_h", hv, en, ""])
+
+    # fig1 CSV: M1A 1D theta/phi + M1B 1D theta
+    m1a, m1b = d["M1A_msspec_cu001_42atoms"], d["M1B_edac_cu001_50atoms"]
+    with (OUT_DIR / "fig1_m1_stereograms_and_1d_ablations.csv").open("w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh)
+        w.writerow(["panel", "angle_deg", "native", "tl_only", "taris_full"])
+        tl_th = m1a.get("I_theta_tl_only", [""] * len(m1a["theta_deg"]))
+        for th, n_v, tl_v, f_v in zip(m1a["theta_deg"], m1a["I_theta_nat"], tl_th, m1a["I_theta_full"]):
+            w.writerow(["M1A_theta", th, n_v, tl_v, f_v])
+        tl_ph = m1a.get("I_phi_tl_only", [""] * len(m1a["phi_deg"]))
+        for ph, n_v, tl_v, f_v in zip(m1a["phi_deg"], m1a["I_phi_nat"], tl_ph, m1a["I_phi_full"]):
+            w.writerow(["M1A_phi", ph, n_v, tl_v, f_v])
+        for th, n_v, f_v in zip(m1b["theta_deg"], m1b["I_theta_nat"], m1b["I_theta_full"]):
+            w.writerow(["M1B_theta", th, n_v, "", f_v])
+
+    # fig2 CSV: M2 MSCD ARPEFS vs exp
+    m2 = d["M2_mscd_cu111_arpefs"]
+    with (OUT_DIR / "fig2_m2_mscd_arpefs_vs_exp.csv").open("w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh)
+        w.writerow(["k_inv_ang", "chi_exp", "chi_nat", "chi_ps_only", "chi_full", "I_nat", "I_ps_only", "I_full"])
+        for row in zip(
+            m2["k_angs"], m2["chi_exp"], m2["chi_nat"], m2["chi_ps_only"], m2["chi_full"],
+            m2["I_nat"], m2["I_ps_only"], m2["I_full"],
+        ):
+            w.writerow(row)
+
+    # fig3 CSV: M3-M8 curves
+    with (OUT_DIR / "fig3_m3_to_m8_physics_matrix.csv").open("w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh)
+        w.writerow(["case", "x_val", "native", "taris"])
+        for key, label in [
+            ("M3_cu001_1200ev", "M3_theta"), ("M4_mgo_o1s", "M4_theta"),
+            ("M5_si_2p_100ev", "M5_theta"), ("M6_ag_3d_400ev", "M6_theta"),
+        ]:
+            obj = d[key]
+            for xv, nv, tv in zip(obj["theta_deg"], obj["I_theta_nat"], obj["I_theta_full"]):
+                w.writerow([label, xv, nv, tv])
+        m7 = d["M7_w4f_and_cdad"]
+        for xv, nv, tv in zip(m7["w4f_msspec"]["theta_deg"], m7["w4f_msspec"]["I_theta_nat"], m7["w4f_msspec"]["I_theta_full"]):
+            w.writerow(["M7A_W4f_theta", xv, nv, tv])
+        for xv, nv, tv in zip(m7["cdad_theta_deg"], m7["cdad_asym_native"], m7["cdad_asym_taris"]):
+            w.writerow(["M7B_CDAD_theta", xv, nv, tv])
+        m8 = d["M8_xas_and_leed"]
+        for xv, nv, tv in zip(m8["leed_energies_ev"], m8["leed_iv_native"], m8["leed_iv_taris"]):
+            w.writerow(["M8_LEED_ev", xv, nv, tv])
+
+    # fig4 CSV: M9 XC & scaling
+    m9 = d["M9_xc_and_scaling"]
+    with (OUT_DIR / "fig4_m9_xc_modes_and_scaling.csv").open("w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh)
+        w.writerow(["table", "x_val", "col1", "col2", "col3", "col4"])
+        for i, ev in enumerate(m9["energies_ev"]):
+            w.writerow([
+                "xc_imfp", ev,
+                m9["xc_curves"]["hl"]["re_ev"][i],
+                m9["xc_curves"]["hl"]["im_ev"][i],
+                m9["xc_curves"]["hl"]["imfp_ang"][i],
+                m9["tpp2m_cu_ang"][i],
+            ])
+        for r in m9["scaling_disordered"]:
+            w.writerow(["scaling", r["n"], r["n_proto"], r["cold_s"], r["warm_s"], r["peak_rss_mb"]])
+
+
 def main() -> None:
     _setup_style()
     t0 = json.loads(TIER0_JSON.read_text(encoding="utf-8"))
@@ -464,6 +547,7 @@ def main() -> None:
     plot_fig2_m2_mscd(d)
     plot_fig3_m3_m8(d)
     plot_fig4_m9(d)
+    _write_sidecar_csvs(t0, d)
 
 
 if __name__ == "__main__":

@@ -18,7 +18,7 @@ extern "C" {
 #define TARIS_SPEED_OF_LIGHT_AU (1.0 / TARIS_FINE_STRUCTURE)
 
 /**
- * Return the semantic version string of libtaris (e.g. "0.1.0").
+ * Return the semantic version string of libtaris (e.g. "0.1.2").
  */
 const char* taris_version_string(void);
 
@@ -390,6 +390,77 @@ int taris_solve_custom_continuum(
     double* out_delta_minus_im,
     double* out_e1_re,
     double* out_e1_im);
+
+/* =========================================================================
+ * Consumer GPU (CUDA sm_86) Backend & Telemetry (v0.1.2)
+ * ========================================================================= */
+
+enum taris_backend_e {
+    TARIS_BACKEND_CPU = 0,
+    TARIS_BACKEND_GPU = 1,
+    TARIS_BACKEND_AUTO = 2
+};
+
+enum taris_precision_e {
+    TARIS_PREC_FP64 = 0,
+    TARIS_PREC_FP32 = 1,
+    TARIS_PREC_MIXED = 2,
+    TARIS_PREC_TENSOR_FP16 = 3
+};
+
+typedef struct taris_telemetry_s {
+    int backend_used;
+    int precision_used;
+    int promoted_l_count;
+    double mt_gpu_ms;
+    double cont_gpu_ms;
+    double peak_vram_mb;
+    double max_unitarity_err;
+} taris_telemetry_t;
+
+int taris_gpu_available(void);
+
+int taris_gpu_device_info(
+    char* out_name,
+    size_t name_cap,
+    int* out_sm_major,
+    int* out_sm_minor,
+    double* out_vram_mb);
+
+taris_mt_t* taris_build_muffintin_ex(
+    size_t n_atoms,
+    const int* z,
+    const double* x_bohr,
+    const double* y_bohr,
+    const double* z_bohr,
+    const int* is_absorber,
+    const double* ionicity,
+    const int* charge_relaxation,
+    const char* const* core_hole_labels,
+    const double* r_mt_override,
+    int xc_mode,
+    double radius_overlapping,
+    double hydrogen_radius_bohr,
+    double alpha_xalpha,
+    int backend,
+    int precision,
+    taris_telemetry_t* out_tel,
+    int* out_err);
+
+taris_tmat_t* taris_compute_tmatrix_ex(
+    const taris_mt_t* mt,
+    size_t n_energies,
+    const double* energies_ry,
+    int rel_mode,
+    int lmax_mode,
+    int imposed_lmax,
+    int max_tl,
+    double tl_threshold,
+    double gamma_ry,
+    int backend,
+    int precision,
+    taris_telemetry_t* out_tel,
+    int* out_err);
 
 #ifdef __cplusplus
 }

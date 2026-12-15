@@ -9,9 +9,9 @@ from typing import Sequence
 
 import numpy as np
 
-from ._lib import get_lib
+from ._lib import C_TarisTelemetry, get_lib
 from .constants import EV_TO_RY
-from .muffintin import MuffinTinResult
+from .muffintin import MuffinTinResult, parse_backend, parse_precision
 
 
 class RelativisticMode(IntEnum):
@@ -119,6 +119,7 @@ class TMatrixResult:
     v0_ry: np.ndarray     # complex128 (Ry)
     table: list[list[PrototypeTMatrix]]  # [ie][ip]
     _handle: int = field(repr=False)
+    telemetry: dict[str, int | float | str] = field(default_factory=dict)
 
     def get_t(self, energy_idx: int, proto_idx: int) -> np.ndarray:
         return self.table[energy_idx][proto_idx].t
@@ -142,8 +143,10 @@ def compute_tmatrix(
     max_tl: int = 40,
     tl_threshold: float = 1e-4,
     gamma_ev: float = 0.0,
+    backend: str | int = "cpu",
+    precision: str | int = "fp64",
 ) -> TMatrixResult:
-    """Compute complex scattering t-matrices in canonical e^{+ikr} convention."""
+    """Compute complex scattering t-matrices in canonical e^{+ikr} convention (CPU OpenMP or CUDA sm_86)."""
     if not mt._handle:
         raise RuntimeError("MuffinTinResult handle has been freed.")
     lib = get_lib()
@@ -151,8 +154,11 @@ def compute_tmatrix(
     e_ry = np.ascontiguousarray(e_ev * EV_TO_RY, dtype=np.float64)
     rel_enum = parse_relativity(relativity)
     lmode_enum = parse_lmax_mode(lmax_mode)
+    be_enum = parse_backend(backend)
+    prec_enum = parse_precision(precision)
+    tel = C_TarisTelemetry()
     err = ctypes.c_int(0)
-    handle = lib.taris_compute_tmatrix(
+    handle = lib.taris_compute_tmatrix_ex(
         ctypes.c_void_p(mt._handle),
         e_ry.size,
         e_ry.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
@@ -162,10 +168,13 @@ def compute_tmatrix(
         int(max_tl),
         float(tl_threshold),
         float(gamma_ev) * EV_TO_RY,
+        int(be_enum),
+        int(prec_enum),
+        ctypes.byref(tel),
         ctypes.byref(err),
     )
     if err.value != 0 or not handle:
-        raise RuntimeError(f"taris_compute_tmatrix failed with code {err.value}")
+        raise RuntimeError(f"taris_compute_tmatrix_ex failed with code {err.value}")
 
     n_e = int(lib.taris_tmat_n_energies(ctypes.c_void_p(handle)))
     n_p = int(lib.taris_tmat_n_prototypes(ctypes.c_void_p(handle)))
@@ -227,4 +236,5 @@ def compute_tmatrix(
         v0_ry=v0_ry,
         table=table,
         _handle=int(handle),
+        telemetry=tel.to_dict(),
     )

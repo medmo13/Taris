@@ -90,6 +90,20 @@ MuffinTinModel build_muffintin_model(
     double alpha_xalpha,
     int* out_err);
 
+MuffinTinModel build_muffintin_model_ex(
+    const std::vector<SiteSpec>& sites,
+    XcType xc,
+    double radius_overlapping,
+    double hydrogen_radius_bohr,
+    double alpha_xalpha,
+    int backend,
+    int precision,
+    int* out_backend_used,
+    int* out_precision_used,
+    double* out_gpu_ms,
+    double* out_peak_vram_mb,
+    int* out_err);
+
 }  // namespace taris::mt
 
 #endif /* TARIS_MUFFINTIN_HPP */

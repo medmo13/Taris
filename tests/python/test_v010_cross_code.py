@@ -15,8 +15,8 @@ import run_v010_validation as v010  # noqa: E402
 
 class TestV010CrossCode(unittest.TestCase):
     def test_version_v010(self) -> None:
-        self.assertEqual(taris.__version__, "0.1.0")
-        self.assertEqual(taris.version(), "0.1.0")
+        self.assertEqual(taris.__version__, "0.1.2")
+        self.assertEqual(taris.version(), "0.1.2")
 
     def test_tier1_oracles_gate(self) -> None:
         t1 = v010.tier1_analytical_oracles()

@@ -1,4 +1,5 @@
 #include "taris/muffintin.hpp"
+#include "taris/gpu.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -6,6 +7,9 @@
 #include <map>
 #include <tuple>
 #include <vector>
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 
 namespace taris::mt {
 
@@ -157,6 +161,28 @@ MuffinTinModel build_muffintin_model(
     double hydrogen_radius_bohr,
     double alpha_xalpha,
     int* out_err) {
+    return build_muffintin_model_ex(
+        sites, xc, radius_overlapping, hydrogen_radius_bohr, alpha_xalpha,
+        0 /* Cpu */, 0 /* Fp64 */, nullptr, nullptr, nullptr, nullptr, out_err);
+}
+
+MuffinTinModel build_muffintin_model_ex(
+    const std::vector<SiteSpec>& sites,
+    XcType xc,
+    double radius_overlapping,
+    double hydrogen_radius_bohr,
+    double alpha_xalpha,
+    int backend,
+    int precision,
+    int* out_backend_used,
+    int* out_precision_used,
+    double* out_gpu_ms,
+    double* out_peak_vram_mb,
+    int* out_err) {
+    if (out_backend_used) *out_backend_used = 0;
+    if (out_precision_used) *out_precision_used = precision;
+    if (out_gpu_ms) *out_gpu_ms = 0.0;
+    if (out_peak_vram_mb) *out_peak_vram_mb = 0.0;
     MuffinTinModel model{};
     if (sites.empty()) {
         if (out_err) *out_err = 1;
@@ -289,13 +315,76 @@ MuffinTinModel build_muffintin_model(
         ++proto_mult[static_cast<size_t>(pid)];
     }
 
-    /* 5. Mattheiss superposition for each unique prototype */
-    model.prototypes.resize(proto_rep_site.size());
-    double v_ws_excess_vol = 0.0;
-    double v_inter_int = 0.0;
-    double q_inter_int = 0.0;
+    /* 5. Mattheiss superposition for each unique prototype (CPU OpenMP or Consumer CUDA sm_86 GPU) */
+    const size_t n_proto = proto_rep_site.size();
+    model.prototypes.resize(n_proto);
+    std::vector<double> p_dvol(n_proto, 0.0);
+    std::vector<double> p_vint(n_proto, 0.0);
+    std::vector<double> p_qint(n_proto, 0.0);
 
-    for (size_t pid = 0; pid < proto_rep_site.size(); ++pid) {
+    bool use_gpu = false;
+    if (backend == 1 /* Gpu */) {
+        if (!taris::gpu::is_available()) {
+            if (out_err) *out_err = 90;
+            return {};
+        }
+        use_gpu = true;
+    } else if (backend == 2 /* Auto */) {
+        use_gpu = taris::gpu::is_available() && (n_proto * nat >= 500);
+    }
+
+    if (use_gpu) {
+        for (size_t pid = 0; pid < n_proto; ++pid) {
+            const size_t rep = static_cast<size_t>(proto_rep_site[pid]);
+            const int sp_idx = site_species[rep];
+            const auto& at_self = model.species_atoms[static_cast<size_t>(sp_idx)];
+            PrototypePotential& pot = model.prototypes[pid];
+            pot.proto_index = static_cast<int>(pid);
+            pot.z = sites[rep].z;
+            pot.is_absorber = sites[rep].is_absorber;
+            pot.species_index = sp_idx;
+            pot.r_mt_bohr = r_mt_site[rep];
+            pot.r_ws_bohr = r_ws_site[rep];
+            pot.r = at_self.r;
+            pot.rho_rad = at_self.rho_rad;
+            pot.v_coul_ry = at_self.v_coul_ry;
+        }
+        taris::gpu::GpuTelemetry tel{};
+        const int grc = taris::gpu::lowdin_superpose_gpu(
+            model.species_atoms, site_species, proto_rep_site, dist, precision, model.prototypes, &tel);
+        if (grc != 0) {
+            if (out_err) *out_err = grc;
+            return {};
+        }
+        if (out_backend_used) *out_backend_used = 1;
+        if (out_precision_used) *out_precision_used = tel.precision_used;
+        if (out_gpu_ms) *out_gpu_ms = tel.mt_gpu_ms;
+        if (out_peak_vram_mb) *out_peak_vram_mb = tel.peak_vram_mb;
+
+#ifdef _OPENMP
+#pragma omp parallel for schedule(dynamic) if(n_proto > 1)
+#endif
+        for (size_t pid = 0; pid < n_proto; ++pid) {
+            const auto& pot = model.prototypes[pid];
+            const double rm = pot.r_mt_bohr;
+            const double rw = std::max(pot.r_ws_bohr, rm + 0.05);
+            const double dvol = (4.0 * kPi / 3.0) * (rw * rw * rw - rm * rm * rm);
+            const double mult = static_cast<double>(proto_mult[pid]);
+            std::vector<double> r2_v(pot.r.size());
+            for (size_t k = 0; k < pot.r.size(); ++k) {
+                r2_v[k] = 4.0 * kPi * pot.r[k] * pot.r[k] * pot.v_coul_ry[k];
+            }
+            const double vint = loggrid_integrate_f(pot.r, r2_v, rm, rw);
+            const double qint = loggrid_integrate_f(pot.r, pot.rho_rad, rm, rw);
+            p_dvol[pid] = mult * dvol;
+            p_vint[pid] = mult * vint;
+            p_qint[pid] = mult * qint;
+        }
+    } else {
+#ifdef _OPENMP
+#pragma omp parallel for schedule(dynamic) if(n_proto > 1)
+#endif
+    for (size_t pid = 0; pid < n_proto; ++pid) {
         const size_t rep = static_cast<size_t>(proto_rep_site[pid]);
         const int sp_idx = site_species[rep];
         const auto& at_self = model.species_atoms[static_cast<size_t>(sp_idx)];
@@ -333,11 +422,21 @@ MuffinTinModel build_muffintin_model(
         const double vint = loggrid_integrate_f(pot.r, r2_v, rm, rw);
         const double qint = loggrid_integrate_f(pot.r, pot.rho_rad, rm, rw);
 
-        v_ws_excess_vol += mult * dvol;
-        v_inter_int += mult * vint;
-        q_inter_int += mult * qint;
+        p_dvol[pid] = mult * dvol;
+        p_vint[pid] = mult * vint;
+        p_qint[pid] = mult * qint;
 
         model.prototypes[pid] = std::move(pot);
+    }
+    }
+
+    double v_ws_excess_vol = 0.0;
+    double v_inter_int = 0.0;
+    double q_inter_int = 0.0;
+    for (size_t pid = 0; pid < n_proto; ++pid) {
+        v_ws_excess_vol += p_dvol[pid];
+        v_inter_int += p_vint[pid];
+        q_inter_int += p_qint[pid];
     }
 
     const double vcon_raw = (v_ws_excess_vol > 1e-12) ? (v_inter_int / v_ws_excess_vol) : 0.0;
