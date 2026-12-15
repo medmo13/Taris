@@ -1,0 +1,21 @@
+{
+  "title": "Taris: Clean-Sheet Relativistic Scattering T-Matrix, Radial Integral, and Self-Energy Engine",
+  "description": "Clean-sheet C++20 and Python engine built from first principles for electron and X-ray spectroscopies (PED, XAS/EXAFS, LEED, AED).",
+  "license": "GPL-3.0-or-later",
+  "upload_type": "software",
+  "creators": [
+    {
+      "name": "Benaissa, Mohammed",
+      "affiliation": "Univ Rennes, CNRS, IPR (Institut de Physique de Rennes), UMR 6251, F-35000 Rennes, France"
+    }
+  ],
+  "keywords": [
+    "multiple scattering",
+    "photoelectron diffraction",
+    "t-matrix",
+    "phase shifts",
+    "radial matrix elements",
+    "XANES",
+    "LEED"
+  ]
+}

@@ -1,0 +1,44 @@
+"""Taris: Clean-sheet C++20/Python scattering T-matrix, radial integral, and self-energy engine."""
+
+from .constants import (
+    ANGSTROM_TO_BOHR,
+    BOHR_TO_ANGSTROM,
+    EV_TO_RY,
+    FINE_STRUCTURE,
+    HARTREE_TO_EV,
+    RY_TO_EV,
+    SPEED_OF_LIGHT_AU,
+)
+from ._lib import version
+from .oracles import (
+    coulomb_phase_shifts,
+    phase_to_tmatrix,
+    radial_phase_shifts_nr,
+    spherical_bessel_jy,
+    square_well_phase_shifts,
+    unitarity_residual,
+    unwrap_phases,
+)
+from . import io
+
+__version__ = "0.1.0"
+
+__all__ = [
+    "__version__",
+    "version",
+    "RY_TO_EV",
+    "EV_TO_RY",
+    "HARTREE_TO_EV",
+    "BOHR_TO_ANGSTROM",
+    "ANGSTROM_TO_BOHR",
+    "FINE_STRUCTURE",
+    "SPEED_OF_LIGHT_AU",
+    "spherical_bessel_jy",
+    "square_well_phase_shifts",
+    "coulomb_phase_shifts",
+    "phase_to_tmatrix",
+    "unitarity_residual",
+    "radial_phase_shifts_nr",
+    "unwrap_phases",
+    "io",
+]

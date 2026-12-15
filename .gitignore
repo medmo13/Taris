@@ -1,0 +1,24 @@
+# Build artifacts
+build/
+dist/
+*.egg-info/
+.eggs/
+__pycache__/
+*.py[cod]
+*.so
+*.so.*
+*.dylib
+*.dll
+*.a
+*.o
+
+# IDE / OS / temp test output
+.vscode/
+.idea/
+.DS_Store
+Testing/
+tmp/
+*.tmp
+fort.*
+tmatrix.*
+cluster.clu
