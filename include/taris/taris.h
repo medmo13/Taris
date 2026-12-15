@@ -37,6 +37,23 @@ int taris_spherical_bessel_jy(
     double* out_dy);
 
 /**
+ * Compute complex spherical Bessel j_l(z), Neumann y_l(z), and derivatives
+ * wrt z for complex argument z = z_re + i*z_im and l = 0..lmax (lmax <= 64).
+ */
+int taris_complex_bessel_jy(
+    double z_re,
+    double z_im,
+    int lmax,
+    double* out_j_re,
+    double* out_j_im,
+    double* out_y_re,
+    double* out_y_im,
+    double* out_dj_re,
+    double* out_dj_im,
+    double* out_dy_re,
+    double* out_dy_im);
+
+/**
  * Analytical phase shift delta_l(k) (radians, principal modulo pi branch)
  * for a spherical square well potential V(r) = v_well_ry (Ry) for r < radius_bohr,
  * V(r) = 0 for r >= radius_bohr, at momentum k_au = sqrt(E_ry) (Bohr^-1).
@@ -245,6 +262,57 @@ int taris_mt_eval_proto_potential(
     double* out_v_im_mag_ry,
     double* out_v0_re_ry,
     double* out_v0_im_mag_ry);
+
+/* =========================================================================
+ * Continuum Scattering & T-Matrices (v0.0.4: NR / SR / SO)
+ * ========================================================================= */
+
+typedef struct taris_tmat_s taris_tmat_t;
+
+enum taris_relativity_e {
+    TARIS_REL_NR = 0,
+    TARIS_REL_SR = 1,
+    TARIS_REL_SO = 2
+};
+
+enum taris_lmax_mode_e {
+    TARIS_LMAX_TRUE_KE = 0,
+    TARIS_LMAX_MAX_KE = 1,
+    TARIS_LMAX_IMPOSED = 2
+};
+
+taris_tmat_t* taris_compute_tmatrix(
+    const taris_mt_t* mt,
+    size_t n_energies,
+    const double* energies_ry,
+    int rel_mode,
+    int lmax_mode,
+    int imposed_lmax,
+    int max_tl,
+    double tl_threshold,
+    double gamma_ry,
+    int* out_err);
+
+void taris_free_tmatrix(taris_tmat_t* tm);
+
+int taris_tmat_n_energies(const taris_tmat_t* tm);
+int taris_tmat_n_prototypes(const taris_tmat_t* tm);
+int taris_tmat_max_l_global(const taris_tmat_t* tm);
+int taris_tmat_rel_mode(const taris_tmat_t* tm);
+void taris_tmat_k_eff(const taris_tmat_t* tm, int energy_idx, double* out_re, double* out_im);
+void taris_tmat_v0_ry(const taris_tmat_t* tm, int energy_idx, double* out_re, double* out_im);
+int taris_tmat_entry_lmax(const taris_tmat_t* tm, int energy_idx, int proto_idx);
+
+int taris_tmat_get_entry(
+    const taris_tmat_t* tm,
+    int energy_idx,
+    int proto_idx,
+    double* out_t_re,
+    double* out_t_im,
+    double* out_t_minus_re,
+    double* out_t_minus_im,
+    double* out_delta_re,
+    double* out_delta_im);
 
 #ifdef __cplusplus
 }

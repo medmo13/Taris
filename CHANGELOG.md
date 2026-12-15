@@ -2,6 +2,17 @@
 
 All notable changes to `Taris` are documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and Semantic Versioning.
 
+## [0.0.4] - 2026-12-15
+
+### Added
+- Complex spherical Bessel/Neumann evaluator `taris_complex_bessel_jy` (overflow-rescaled Miller downward recurrence + exact Wronskian accuracy `<1e-12` up to `lmax = 45`, including near zeros of `sin(z)`).
+- Three clean-sheet `FP64` continuum radial ODE solvers on the stretched logarithmic mesh with exact partial-step matching to `R_MT`:
+  - `NR`: complex radial Schrödinger equation.
+  - `SR`: Koelling–Harmon scalar-relativistic coupled `(P, Phi)` equations.
+  - `SO`: full Dirac coupled `(P_kappa, Q_kappa)` equations producing spin-orbit split `t_plus` (`j = l + 1/2`) and `t_minus` (`j = l - 1/2`).
+- Energy-dependent `lmax_mode` (`true_ke`, `max_ke`, `imposed`), `tl_threshold`, `max_tl`, `gamma_ev`, C ABI `taris_compute_tmatrix`, and Python `taris.compute_tmatrix` / `complex_spherical_bessel_jy`.
+- Verified real-XC unitarity `<1e-13` across `NR`/`SR`/`SO`, Hedin–Lundqvist complex passivity (`|S_l| <= 1`), and spin–orbit splitting strength (`W > Cu`).
+
 ## [0.0.3] - 2026-12-15
 
 ### Added

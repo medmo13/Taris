@@ -167,7 +167,7 @@ def _load_lib() -> ctypes.CDLL:
         c_dbl_p,
         c_dbl_p,
     ]
-    lib.taris_eval_xc.restype = ctypes.c_int
+    lib.taris_eval_xc.restype = None
 
     lib.taris_lowdin_average.argtypes = [
         ctypes.c_size_t,
@@ -179,7 +179,7 @@ def _load_lib() -> ctypes.CDLL:
         ctypes.c_int,
         c_dbl_p,
     ]
-    lib.taris_lowdin_average.restype = ctypes.c_int
+    lib.taris_lowdin_average.restype = None
 
     lib.taris_build_muffintin.argtypes = [
         ctypes.c_size_t,
@@ -256,6 +256,73 @@ def _load_lib() -> ctypes.CDLL:
         c_dbl_p,
     ]
     lib.taris_mt_eval_proto_potential.restype = ctypes.c_int
+
+    # v0.0.4 Complex Bessel & Continuum T-Matrix bindings
+    lib.taris_complex_bessel_jy.argtypes = [
+        ctypes.c_double,
+        ctypes.c_double,
+        ctypes.c_int,
+        c_dbl_p,
+        c_dbl_p,
+        c_dbl_p,
+        c_dbl_p,
+        c_dbl_p,
+        c_dbl_p,
+        c_dbl_p,
+        c_dbl_p,
+    ]
+    lib.taris_complex_bessel_jy.restype = ctypes.c_int
+
+    lib.taris_compute_tmatrix.argtypes = [
+        c_void_p,
+        ctypes.c_size_t,
+        c_dbl_p,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_double,
+        ctypes.c_double,
+        c_int_p,
+    ]
+    lib.taris_compute_tmatrix.restype = c_void_p
+
+    lib.taris_free_tmatrix.argtypes = [c_void_p]
+    lib.taris_free_tmatrix.restype = None
+
+    lib.taris_tmat_n_energies.argtypes = [c_void_p]
+    lib.taris_tmat_n_energies.restype = ctypes.c_int
+
+    lib.taris_tmat_n_prototypes.argtypes = [c_void_p]
+    lib.taris_tmat_n_prototypes.restype = ctypes.c_int
+
+    lib.taris_tmat_max_l_global.argtypes = [c_void_p]
+    lib.taris_tmat_max_l_global.restype = ctypes.c_int
+
+    lib.taris_tmat_rel_mode.argtypes = [c_void_p]
+    lib.taris_tmat_rel_mode.restype = ctypes.c_int
+
+    lib.taris_tmat_k_eff.argtypes = [c_void_p, ctypes.c_int, c_dbl_p, c_dbl_p]
+    lib.taris_tmat_k_eff.restype = None
+
+    lib.taris_tmat_v0_ry.argtypes = [c_void_p, ctypes.c_int, c_dbl_p, c_dbl_p]
+    lib.taris_tmat_v0_ry.restype = None
+
+    lib.taris_tmat_entry_lmax.argtypes = [c_void_p, ctypes.c_int, ctypes.c_int]
+    lib.taris_tmat_entry_lmax.restype = ctypes.c_int
+
+    lib.taris_tmat_get_entry.argtypes = [
+        c_void_p,
+        ctypes.c_int,
+        ctypes.c_int,
+        c_dbl_p,
+        c_dbl_p,
+        c_dbl_p,
+        c_dbl_p,
+        c_dbl_p,
+        c_dbl_p,
+    ]
+    lib.taris_tmat_get_entry.restype = ctypes.c_int
 
     return lib
 

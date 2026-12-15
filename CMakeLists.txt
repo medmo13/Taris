@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(taris VERSION 0.0.3 LANGUAGES CXX)
+project(taris VERSION 0.0.4 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -10,6 +10,7 @@ option(TARIS_BUILD_TESTS "Build C++ unit tests" ON)
 add_library(taris SHARED
     src/core/atomic_scf.cpp
     src/core/bessel.cpp
+    src/core/continuum.cpp
     src/core/exchange_corr.cpp
     src/core/muffintin.cpp
     src/core/oracles.cpp
@@ -57,4 +58,9 @@ if(TARIS_BUILD_TESTS)
     target_link_libraries(test_taris_muffintin PRIVATE taris)
     target_compile_options(test_taris_muffintin PRIVATE -O2 -Wall -Wextra -Wpedantic)
     add_test(NAME taris_muffintin COMMAND test_taris_muffintin)
+
+    add_executable(test_taris_continuum tests/cpp/test_continuum.cpp)
+    target_link_libraries(test_taris_continuum PRIVATE taris)
+    target_compile_options(test_taris_continuum PRIVATE -O2 -Wall -Wextra -Wpedantic)
+    add_test(NAME taris_continuum COMMAND test_taris_continuum)
 endif()

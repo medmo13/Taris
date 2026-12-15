@@ -1,5 +1,6 @@
 #include "taris/taris.h"
 #include "taris/atomic.hpp"
+#include "taris/continuum.hpp"
 #include "taris/muffintin.hpp"
 
 #include <algorithm>
@@ -15,9 +16,17 @@ struct taris_mt_s {
     taris::mt::MuffinTinModel model;
 };
 
+struct taris_tmat_s {
+    taris::cont::TMatrixSolution sol;
+};
+
 namespace taris::detail {
 int spherical_bessel_jy_impl(
     double x, int lmax, double* out_j, double* out_y, double* out_dj, double* out_dy);
+int complex_bessel_jy_impl(
+    double z_re, double z_im, int lmax,
+    double* out_j_re, double* out_j_im, double* out_y_re, double* out_y_im,
+    double* out_dj_re, double* out_dj_im, double* out_dy_re, double* out_dy_im);
 int square_well_phase_shifts_impl(
     double k_au, double v_well_ry, double radius_bohr, int lmax, double* out_delta);
 int radial_phase_shifts_nr_impl(
@@ -30,7 +39,7 @@ const char* taris_version_string(void) {
 #ifdef TARIS_VERSION_STRING
     return TARIS_VERSION_STRING;
 #else
-    return "0.0.3";
+    return "0.0.4";
 #endif
 }
 
@@ -42,6 +51,24 @@ int taris_spherical_bessel_jy(
     double* out_dj,
     double* out_dy) {
     return taris::detail::spherical_bessel_jy_impl(x, lmax, out_j, out_y, out_dj, out_dy);
+}
+
+int taris_complex_bessel_jy(
+    double z_re,
+    double z_im,
+    int lmax,
+    double* out_j_re,
+    double* out_j_im,
+    double* out_y_re,
+    double* out_y_im,
+    double* out_dj_re,
+    double* out_dj_im,
+    double* out_dy_re,
+    double* out_dy_im) {
+    return taris::detail::complex_bessel_jy_impl(
+        z_re, z_im, lmax,
+        out_j_re, out_j_im, out_y_re, out_y_im,
+        out_dj_re, out_dj_im, out_dy_re, out_dy_im);
 }
 
 int taris_square_well_phase_shifts(
@@ -339,6 +366,101 @@ int taris_mt_eval_proto_potential(
 
     if (out_v0_re_ry) *out_v0_re_ry = (mt->model.v_cons_ry - vx_static) + v0_re_xc;
     if (out_v0_im_mag_ry) *out_v0_im_mag_ry = gamma + v0_im_xc;
+    return 0;
+}
+
+taris_tmat_t* taris_compute_tmatrix(
+    const taris_mt_t* mt,
+    size_t n_energies,
+    const double* energies_ry,
+    int rel_mode,
+    int lmax_mode,
+    int imposed_lmax,
+    int max_tl,
+    double tl_threshold,
+    double gamma_ry,
+    int* out_err) {
+    if (!mt || n_energies == 0 || !energies_ry) {
+        if (out_err) *out_err = 1;
+        return nullptr;
+    }
+    taris::cont::ContinuumOptions opt{};
+    opt.mode = static_cast<taris::cont::RelativisticMode>(rel_mode);
+    opt.lmax_mode = static_cast<taris::cont::LmaxMode>(lmax_mode);
+    opt.imposed_lmax = imposed_lmax;
+    opt.max_tl = max_tl;
+    opt.tl_threshold = tl_threshold;
+    opt.gamma_ry = gamma_ry;
+
+    std::vector<double> e_vec(energies_ry, energies_ry + n_energies);
+    int err = 0;
+    auto sol = taris::cont::compute_tmatrix(mt->model, e_vec, opt, &err);
+    if (out_err) *out_err = err;
+    if (err != 0) return nullptr;
+    auto* handle = new (std::nothrow) taris_tmat_t{std::move(sol)};
+    if (!handle && out_err) *out_err = -1;
+    return handle;
+}
+
+void taris_free_tmatrix(taris_tmat_t* tm) {
+    delete tm;
+}
+
+int taris_tmat_n_energies(const taris_tmat_t* tm) { return tm ? tm->sol.n_energies : 0; }
+int taris_tmat_n_prototypes(const taris_tmat_t* tm) { return tm ? tm->sol.n_prototypes : 0; }
+int taris_tmat_max_l_global(const taris_tmat_t* tm) { return tm ? tm->sol.max_l_global : 0; }
+int taris_tmat_rel_mode(const taris_tmat_t* tm) { return tm ? static_cast<int>(tm->sol.options.mode) : 0; }
+
+void taris_tmat_k_eff(const taris_tmat_t* tm, int energy_idx, double* out_re, double* out_im) {
+    if (!tm || energy_idx < 0 || energy_idx >= tm->sol.n_energies) return;
+    const auto& k = tm->sol.k_eff_per_energy[static_cast<size_t>(energy_idx)];
+    if (out_re) *out_re = k.real();
+    if (out_im) *out_im = k.imag();
+}
+
+void taris_tmat_v0_ry(const taris_tmat_t* tm, int energy_idx, double* out_re, double* out_im) {
+    if (!tm || energy_idx < 0 || energy_idx >= tm->sol.n_energies) return;
+    const auto& v0 = tm->sol.v0_ry_per_energy[static_cast<size_t>(energy_idx)];
+    if (out_re) *out_re = v0.real();
+    if (out_im) *out_im = v0.imag();
+}
+
+int taris_tmat_entry_lmax(const taris_tmat_t* tm, int energy_idx, int proto_idx) {
+    if (!tm || energy_idx < 0 || energy_idx >= tm->sol.n_energies ||
+        proto_idx < 0 || proto_idx >= tm->sol.n_prototypes) {
+        return -1;
+    }
+    const size_t idx = static_cast<size_t>(energy_idx) * static_cast<size_t>(tm->sol.n_prototypes) +
+                       static_cast<size_t>(proto_idx);
+    return tm->sol.table[idx].lmax_used;
+}
+
+int taris_tmat_get_entry(
+    const taris_tmat_t* tm,
+    int energy_idx,
+    int proto_idx,
+    double* out_t_re,
+    double* out_t_im,
+    double* out_t_minus_re,
+    double* out_t_minus_im,
+    double* out_delta_re,
+    double* out_delta_im) {
+    if (!tm || energy_idx < 0 || energy_idx >= tm->sol.n_energies ||
+        proto_idx < 0 || proto_idx >= tm->sol.n_prototypes) {
+        return 1;
+    }
+    const size_t idx = static_cast<size_t>(energy_idx) * static_cast<size_t>(tm->sol.n_prototypes) +
+                       static_cast<size_t>(proto_idx);
+    const auto& entry = tm->sol.table[idx];
+    for (size_t l = 0; l < entry.channels.size(); ++l) {
+        const auto& ch = entry.channels[l];
+        if (out_t_re) out_t_re[l] = ch.t.real();
+        if (out_t_im) out_t_im[l] = ch.t.imag();
+        if (out_t_minus_re) out_t_minus_re[l] = ch.t_minus.real();
+        if (out_t_minus_im) out_t_minus_im[l] = ch.t_minus.imag();
+        if (out_delta_re) out_delta_re[l] = ch.delta.real();
+        if (out_delta_im) out_delta_im[l] = ch.delta.imag();
+    }
     return 0;
 }
 

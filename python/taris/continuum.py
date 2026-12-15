@@ -1,0 +1,230 @@
+"""Relativistic continuum scattering (NR / SR / SO) and complex Bessel wrappers."""
+
+from __future__ import annotations
+
+import ctypes
+from dataclasses import dataclass, field
+from enum import IntEnum
+from typing import Sequence
+
+import numpy as np
+
+from ._lib import get_lib
+from .constants import EV_TO_RY
+from .muffintin import MuffinTinResult
+
+
+class RelativisticMode(IntEnum):
+    NR = 0
+    SR = 1
+    SO = 2
+
+
+class LmaxMode(IntEnum):
+    TRUE_KE = 0
+    MAX_KE = 1
+    IMPOSED = 2
+
+
+def parse_relativity(mode: str | int | RelativisticMode) -> RelativisticMode:
+    if isinstance(mode, RelativisticMode):
+        return mode
+    if isinstance(mode, int):
+        return RelativisticMode(mode)
+    key = mode.strip().lower().replace("-", "_")
+    mapping = {
+        "nr": RelativisticMode.NR,
+        "non_relativistic": RelativisticMode.NR,
+        "nonrelativistic": RelativisticMode.NR,
+        "sr": RelativisticMode.SR,
+        "scalar_relativistic": RelativisticMode.SR,
+        "so": RelativisticMode.SO,
+        "spin_orbit": RelativisticMode.SO,
+        "dirac": RelativisticMode.SO,
+    }
+    if key in mapping:
+        return mapping[key]
+    raise ValueError(f"Unknown relativistic mode: {mode!r}")
+
+
+def parse_lmax_mode(mode: str | int | LmaxMode) -> LmaxMode:
+    if isinstance(mode, LmaxMode):
+        return mode
+    if isinstance(mode, int):
+        return LmaxMode(mode)
+    key = mode.strip().lower().replace("-", "_")
+    mapping = {
+        "true_ke": LmaxMode.TRUE_KE,
+        "max_ke": LmaxMode.MAX_KE,
+        "imposed": LmaxMode.IMPOSED,
+    }
+    if key in mapping:
+        return mapping[key]
+    raise ValueError(f"Unknown lmax_mode: {mode!r}")
+
+
+def complex_spherical_bessel_jy(
+    z: complex | float, lmax: int
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Evaluate complex spherical j_l(z), y_l(z), dj_l/dz, dy_l/dz for l = 0..lmax."""
+    lib = get_lib()
+    zc = complex(z)
+    n = int(lmax) + 1
+    jr, ji = np.empty(n, dtype=np.float64), np.empty(n, dtype=np.float64)
+    yr, yi = np.empty(n, dtype=np.float64), np.empty(n, dtype=np.float64)
+    djr, dji = np.empty(n, dtype=np.float64), np.empty(n, dtype=np.float64)
+    dyr, dyi = np.empty(n, dtype=np.float64), np.empty(n, dtype=np.float64)
+    rc = lib.taris_complex_bessel_jy(
+        zc.real,
+        zc.imag,
+        int(lmax),
+        jr.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+        ji.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+        yr.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+        yi.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+        djr.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+        dji.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+        dyr.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+        dyi.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+    )
+    if rc != 0:
+        raise RuntimeError(f"taris_complex_bessel_jy failed with code {rc}")
+    return jr + 1j * ji, yr + 1j * yi, djr + 1j * dji, dyr + 1j * dyi
+
+
+@dataclass
+class PrototypeTMatrix:
+    """T-matrix and phase-shift arrays for one prototype at one kinetic energy."""
+
+    energy_idx: int
+    proto_idx: int
+    lmax_used: int
+    t: np.ndarray        # complex128 shape (lmax_used+1,)
+    t_minus: np.ndarray  # complex128 shape (lmax_used+1,) (j = l - 1/2 in SO; equals t in NR/SR)
+    delta: np.ndarray    # complex128 shape (lmax_used+1,)
+
+
+@dataclass
+class TMatrixResult:
+    """Cluster scattering t-matrices over an energy grid and all unique prototypes."""
+
+    energies_ev: np.ndarray
+    energies_ry: np.ndarray
+    rel_mode: RelativisticMode
+    lmax_mode: LmaxMode
+    max_l_global: int
+    n_energies: int
+    n_prototypes: int
+    k_eff: np.ndarray     # complex128 (Bohr^-1)
+    v0_ry: np.ndarray     # complex128 (Ry)
+    table: list[list[PrototypeTMatrix]]  # [ie][ip]
+    _handle: int = field(repr=False)
+
+    def get_t(self, energy_idx: int, proto_idx: int) -> np.ndarray:
+        return self.table[energy_idx][proto_idx].t
+
+    def __del__(self) -> None:
+        handle = getattr(self, "_handle", None)
+        if handle:
+            try:
+                get_lib().taris_free_tmatrix(ctypes.c_void_p(handle))
+            except Exception:
+                pass
+            self._handle = 0
+
+
+def compute_tmatrix(
+    mt: MuffinTinResult,
+    energies_ev: Sequence[float] | np.ndarray,
+    relativity: str | int | RelativisticMode = "sr",
+    lmax_mode: str | int | LmaxMode = "true_ke",
+    imposed_lmax: int = 15,
+    max_tl: int = 40,
+    tl_threshold: float = 1e-4,
+    gamma_ev: float = 0.0,
+) -> TMatrixResult:
+    """Compute complex scattering t-matrices in canonical e^{+ikr} convention."""
+    if not mt._handle:
+        raise RuntimeError("MuffinTinResult handle has been freed.")
+    lib = get_lib()
+    e_ev = np.ascontiguousarray(energies_ev, dtype=np.float64)
+    e_ry = np.ascontiguousarray(e_ev * EV_TO_RY, dtype=np.float64)
+    rel_enum = parse_relativity(relativity)
+    lmode_enum = parse_lmax_mode(lmax_mode)
+    err = ctypes.c_int(0)
+    handle = lib.taris_compute_tmatrix(
+        ctypes.c_void_p(mt._handle),
+        e_ry.size,
+        e_ry.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+        int(rel_enum),
+        int(lmode_enum),
+        int(imposed_lmax),
+        int(max_tl),
+        float(tl_threshold),
+        float(gamma_ev) * EV_TO_RY,
+        ctypes.byref(err),
+    )
+    if err.value != 0 or not handle:
+        raise RuntimeError(f"taris_compute_tmatrix failed with code {err.value}")
+
+    n_e = int(lib.taris_tmat_n_energies(ctypes.c_void_p(handle)))
+    n_p = int(lib.taris_tmat_n_prototypes(ctypes.c_void_p(handle)))
+    max_l_glob = int(lib.taris_tmat_max_l_global(ctypes.c_void_p(handle)))
+
+    k_eff = np.empty(n_e, dtype=np.complex128)
+    v0_ry = np.empty(n_e, dtype=np.complex128)
+    kre, kim = ctypes.c_double(0.0), ctypes.c_double(0.0)
+    vre, vim = ctypes.c_double(0.0), ctypes.c_double(0.0)
+    for ie in range(n_e):
+        lib.taris_tmat_k_eff(ctypes.c_void_p(handle), ie, ctypes.byref(kre), ctypes.byref(kim))
+        lib.taris_tmat_v0_ry(ctypes.c_void_p(handle), ie, ctypes.byref(vre), ctypes.byref(vim))
+        k_eff[ie] = kre.value + 1j * kim.value
+        v0_ry[ie] = vre.value + 1j * vim.value
+
+    table: list[list[PrototypeTMatrix]] = []
+    for ie in range(n_e):
+        row: list[PrototypeTMatrix] = []
+        for ip in range(n_p):
+            lu = int(lib.taris_tmat_entry_lmax(ctypes.c_void_p(handle), ie, ip))
+            n_ch = lu + 1
+            tre, tim = np.empty(n_ch, dtype=np.float64), np.empty(n_ch, dtype=np.float64)
+            tmre, tmim = np.empty(n_ch, dtype=np.float64), np.empty(n_ch, dtype=np.float64)
+            dre, dim = np.empty(n_ch, dtype=np.float64), np.empty(n_ch, dtype=np.float64)
+            rc = lib.taris_tmat_get_entry(
+                ctypes.c_void_p(handle),
+                ie,
+                ip,
+                tre.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+                tim.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+                tmre.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+                tmim.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+                dre.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+                dim.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            )
+            if rc != 0:
+                raise RuntimeError(f"taris_tmat_get_entry failed with code {rc}")
+            row.append(
+                PrototypeTMatrix(
+                    energy_idx=ie,
+                    proto_idx=ip,
+                    lmax_used=lu,
+                    t=tre + 1j * tim,
+                    t_minus=tmre + 1j * tmim,
+                    delta=dre + 1j * dim,
+                )
+            )
+        table.append(row)
+
+    return TMatrixResult(
+        energies_ev=e_ev,
+        energies_ry=e_ry,
+        rel_mode=rel_enum,
+        lmax_mode=lmode_enum,
+        max_l_global=max_l_glob,
+        n_energies=n_e,
+        n_prototypes=n_p,
+        k_eff=k_eff,
+        v0_ry=v0_ry,
+        table=table,
+        _handle=int(handle),
+    )

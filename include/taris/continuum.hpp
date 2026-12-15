@@ -1,0 +1,89 @@
+#ifndef TARIS_CONTINUUM_HPP
+#define TARIS_CONTINUUM_HPP
+
+#include "taris/muffintin.hpp"
+
+#include <complex>
+#include <vector>
+
+namespace taris::cont {
+
+enum class RelativisticMode : int {
+    NR = 0,
+    SR = 1,
+    SO = 2,
+};
+
+enum class LmaxMode : int {
+    TrueKe = 0,
+    MaxKe = 1,
+    Imposed = 2,
+};
+
+struct ContinuumOptions {
+    RelativisticMode mode = RelativisticMode::SR;
+    LmaxMode lmax_mode = LmaxMode::TrueKe;
+    int imposed_lmax = 15;
+    int max_tl = 40;
+    double tl_threshold = 1e-4;
+    double gamma_ry = 0.0;
+};
+
+struct EnergyChannelResult {
+    int l = 0;
+    std::complex<double> delta{0.0, 0.0};
+    std::complex<double> t{0.0, 0.0};        /* t_plus for SO or spin-averaged t_l for NR/SR */
+    std::complex<double> t_minus{0.0, 0.0};  /* j = l - 1/2 for SO (0 for l=0); equals t for NR/SR */
+    std::complex<double> delta_minus{0.0, 0.0};
+    /* Continuum radial functions on prototype mesh r[0..i_mt], normalized so
+     * P_l(R_MT)/R_MT = j_l(k*R_MT) + i * t_l * h_l^+(k*R_MT) */
+    std::vector<std::complex<double>> p_plus;
+    std::vector<std::complex<double>> q_plus;
+    std::vector<std::complex<double>> p_minus;
+    std::vector<std::complex<double>> q_minus;
+};
+
+struct PrototypeEnergyScattering {
+    int proto_idx = 0;
+    int energy_idx = 0;
+    int lmax_used = 0;
+    double e_kin_ry = 0.0;
+    std::complex<double> k_eff{0.0, 0.0};
+    std::complex<double> v0_ry{0.0, 0.0};
+    std::vector<EnergyChannelResult> channels;
+};
+
+struct TMatrixSolution {
+    ContinuumOptions options;
+    int max_l_global = 0;
+    std::vector<double> energies_ry;
+    std::vector<std::complex<double>> k_eff_per_energy;
+    std::vector<std::complex<double>> v0_ry_per_energy;
+    /* Indexed [energy_idx * n_proto + proto_idx] */
+    std::vector<PrototypeEnergyScattering> table;
+    int n_energies = 0;
+    int n_prototypes = 0;
+};
+
+int choose_energy_lmax(
+    const mt::PrototypePotential& proto,
+    double k_re,
+    const ContinuumOptions& opt);
+
+PrototypeEnergyScattering solve_prototype_continuum(
+    const mt::MuffinTinModel& mt,
+    int proto_idx,
+    int energy_idx,
+    double e_kin_ry,
+    const ContinuumOptions& opt,
+    int lmax_override = -1);
+
+TMatrixSolution compute_tmatrix(
+    const mt::MuffinTinModel& mt,
+    const std::vector<double>& energies_ry,
+    const ContinuumOptions& opt,
+    int* out_err);
+
+}  // namespace taris::cont
+
+#endif /* TARIS_CONTINUUM_HPP */

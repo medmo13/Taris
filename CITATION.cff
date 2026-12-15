@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: "If you use Taris in scientific work, please cite it using the metadata below."
 title: "Taris: Clean-Sheet Relativistic Scattering T-Matrix, Radial Integral, and Self-Energy Engine"
-version: 0.0.3
+version: 0.0.4
 date-released: 2026-12-15
 license: GPL-3.0-or-later
 authors:

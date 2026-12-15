@@ -36,9 +36,17 @@ from .muffintin import (
     lowdin_average,
     make_fcc_cluster,
 )
+from .continuum import (
+    LmaxMode,
+    PrototypeTMatrix,
+    RelativisticMode,
+    TMatrixResult,
+    complex_spherical_bessel_jy,
+    compute_tmatrix,
+)
 from . import io
 
-__version__ = "0.0.3"
+__version__ = "0.0.4"
 
 __all__ = [
     "__version__",
@@ -70,5 +78,11 @@ __all__ = [
     "eval_exchange_correlation",
     "lowdin_average",
     "build_muffintin",
+    "RelativisticMode",
+    "LmaxMode",
+    "PrototypeTMatrix",
+    "TMatrixResult",
+    "complex_spherical_bessel_jy",
+    "compute_tmatrix",
     "io",
 ]

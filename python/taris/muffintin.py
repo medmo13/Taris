@@ -165,7 +165,7 @@ def eval_exchange_correlation(
     mode = int(parse_xc_mode(xc))
     re = ctypes.c_double(0.0)
     im = ctypes.c_double(0.0)
-    rc = lib.taris_eval_xc(
+    lib.taris_eval_xc(
         mode,
         float(rs_bohr),
         float(e_above_ef_ry),
@@ -173,8 +173,6 @@ def eval_exchange_correlation(
         ctypes.byref(re),
         ctypes.byref(im),
     )
-    if rc != 0:
-        raise RuntimeError(f"taris_eval_xc failed with code {rc}")
     return float(re.value), float(im.value)
 
 
@@ -191,7 +189,7 @@ def lowdin_average(
     f_s = np.ascontiguousarray(f_src, dtype=np.float64)
     r_d = r_s if r_dst is None else np.ascontiguousarray(r_dst, dtype=np.float64)
     out = np.zeros_like(r_d)
-    rc = lib.taris_lowdin_average(
+    lib.taris_lowdin_average(
         r_s.size,
         r_s.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
         f_s.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
@@ -201,8 +199,6 @@ def lowdin_average(
         1 if is_rho_rad else 0,
         out.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
     )
-    if rc != 0:
-        raise RuntimeError(f"taris_lowdin_average failed with code {rc}")
     return out
 
 
