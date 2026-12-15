@@ -83,8 +83,8 @@ def write_tmatrix_tl(
 
     for ie in range(ne):
         lmax_row = [tl[ia][ie].shape[0] - 1 for ia in range(nat)]
-        for start in range(0, nat, 8):
-            chunk = lmax_row[start : start + 8]
+        for start in range(0, nat, 4):
+            chunk = lmax_row[start : start + 4]
             out_lines.append("".join(f"{val:9d}" for val in chunk))
         kr = float(k_arr[ie].real)
         ki = float(k_arr[ie].imag)
@@ -195,7 +195,9 @@ def write_tmatrix_rad(
     def _conv(raw_val: complex, t_val: complex, k_b: complex) -> complex:
         if raw_val == 0.0 or abs(t_val) < 1e-30:
             return 0.0 + 0.0j
-        return np.conj((raw_val / t_val) * np.sqrt(k_b / np.pi))
+        val = np.conj((raw_val / t_val) * np.sqrt(k_b / np.pi))
+        # Match phagen_scf.f sqrt(dmxx * xe / pi / l_f) principal square-root branch (Re >= 0).
+        return -val if val.real < 0.0 else val
 
     def _fmt_line(d0: complex, d1: complex, q0: complex, q1: complex, q2: complex, tag: str) -> str:
         return (

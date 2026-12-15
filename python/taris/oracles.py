@@ -137,3 +137,91 @@ def unwrap_phases(delta: np.ndarray, period: float = math.pi, axis: int = 0) -> 
     arr = np.asarray(delta, dtype=np.float64)
     scale = (2.0 * math.pi) / period
     return np.unwrap(arr * scale, axis=axis) / scale
+
+
+def solve_custom_continuum(
+    r_bohr: np.ndarray,
+    v_re_ry: np.ndarray,
+    *,
+    r_mt_bohr: float | None = None,
+    v_im_mag_ry: np.ndarray | None = None,
+    e_tot_ry: float = 1.0,
+    v0_re_ry: float = 0.0,
+    v0_im_mag_ry: float = 0.0,
+    z_cusp: int = 0,
+    relativity: str = "nr",
+    lmax: int = 10,
+    rad_l_target: int = -1,
+    bound_p: np.ndarray | None = None,
+    bound_q: np.ndarray | None = None,
+) -> dict[str, object]:
+    """Solve Taris production NR/SR/SO continuum ODE on a custom log-grid complex potential."""
+    from .continuum import parse_relativity
+
+    r_arr = np.ascontiguousarray(r_bohr, dtype=np.float64)
+    vre_arr = np.ascontiguousarray(v_re_ry, dtype=np.float64)
+    if r_arr.ndim != 1 or vre_arr.shape != r_arr.shape:
+        raise ValueError("r_bohr and v_re_ry must have identical 1D shapes")
+    vim_arr = (
+        np.ascontiguousarray(v_im_mag_ry, dtype=np.float64)
+        if v_im_mag_ry is not None
+        else None
+    )
+    if vim_arr is not None and vim_arr.shape != r_arr.shape:
+        raise ValueError("v_im_mag_ry must match r_bohr shape")
+
+    bp_arr = np.ascontiguousarray(bound_p, dtype=np.float64) if bound_p is not None else None
+    bq_arr = np.ascontiguousarray(bound_q, dtype=np.float64) if bound_q is not None else None
+    if bp_arr is not None and bp_arr.shape != r_arr.shape:
+        raise ValueError("bound_p must match r_bohr shape")
+
+    rmt = float(r_arr[-1] if r_mt_bohr is None else r_mt_bohr)
+    nl = int(lmax) + 1
+    rel_enum = int(parse_relativity(relativity))
+
+    k_re, k_im = ctypes.c_double(), ctypes.c_double()
+    e1_re, e1_im = ctypes.c_double(), ctypes.c_double()
+    t_re, t_im = np.empty(nl, dtype=np.float64), np.empty(nl, dtype=np.float64)
+    tm_re, tm_im = np.empty(nl, dtype=np.float64), np.empty(nl, dtype=np.float64)
+    d_re, d_im = np.empty(nl, dtype=np.float64), np.empty(nl, dtype=np.float64)
+    dm_re, dm_im = np.empty(nl, dtype=np.float64), np.empty(nl, dtype=np.float64)
+
+    null_p = ctypes.cast(None, _C_DBL_P)
+    rc = get_lib().taris_solve_custom_continuum(
+        r_arr.size,
+        r_arr.ctypes.data_as(_C_DBL_P),
+        rmt,
+        int(z_cusp),
+        vre_arr.ctypes.data_as(_C_DBL_P),
+        vim_arr.ctypes.data_as(_C_DBL_P) if vim_arr is not None else null_p,
+        float(e_tot_ry),
+        float(v0_re_ry),
+        float(v0_im_mag_ry),
+        rel_enum,
+        int(lmax),
+        int(rad_l_target),
+        bp_arr.ctypes.data_as(_C_DBL_P) if bp_arr is not None else null_p,
+        bq_arr.ctypes.data_as(_C_DBL_P) if bq_arr is not None else null_p,
+        ctypes.byref(k_re),
+        ctypes.byref(k_im),
+        t_re.ctypes.data_as(_C_DBL_P),
+        t_im.ctypes.data_as(_C_DBL_P),
+        tm_re.ctypes.data_as(_C_DBL_P),
+        tm_im.ctypes.data_as(_C_DBL_P),
+        d_re.ctypes.data_as(_C_DBL_P),
+        d_im.ctypes.data_as(_C_DBL_P),
+        dm_re.ctypes.data_as(_C_DBL_P),
+        dm_im.ctypes.data_as(_C_DBL_P),
+        ctypes.byref(e1_re),
+        ctypes.byref(e1_im),
+    )
+    if rc != 0:
+        raise RuntimeError(f"taris_solve_custom_continuum failed with code {rc}")
+    return {
+        "k_eff": complex(k_re.value, k_im.value),
+        "t": t_re + 1j * t_im,
+        "t_minus": tm_re + 1j * tm_im,
+        "delta": d_re + 1j * d_im,
+        "delta_minus": dm_re + 1j * dm_im,
+        "e1": complex(e1_re.value, e1_im.value),
+    }

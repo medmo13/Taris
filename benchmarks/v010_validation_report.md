@@ -13,7 +13,7 @@
 
 | Target Code | Case | Tier 3 Phase / T-Mat Metric | Pendry `R_P` | `R_1` | `R_2` | Pearson `r` |
 |---|---|---|---|---|---|---|
-| **MsSpec** (`PHAGEN` vs `Taris`) | Cu 2p @ 400 eV (`theta=0..70`) | mean `|dt|=0.0280` | `0.0641` | `0.0125` | `0.0002` | `0.8498` |
+| **MsSpec** (native vs `Taris`) | Cu 2p @ 400 eV (`theta=0..70`) | mean `|dt|=0.0280` | `0.0641` | `0.0125` | `0.0002` | `0.8498` |
 | **EDAC** (`native MT` vs `Taris`) | Cu 2p @ 297 eV (`cu3.ms`) | live `phases` + `rmat` injection | `0.0017` | `0.0074` | `0.0001` | `0.9997` |
 | **MSCD** (`native` vs `Taris ps` + `MSCD rm`) | Cu(111)-3p ARPEFS (`k=5..12`) | mean `|d delta|=0.6839 rad` | `0.1158` | `0.0462` | `0.0056` | `0.9719` |
 | **MSCD** (`native` vs full `Taris ps`+`rm`) | Cu(111)-3p ARPEFS (`k=5..12`) | core-hole relaxed `0..R_MT` | `0.2210` | `0.3943` | `0.3105` | `0.7692` |

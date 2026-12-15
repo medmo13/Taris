@@ -1,0 +1,284 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.0cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,bm,booktabs,graphicx,xcolor,microtype}
+\usepackage[font=small,labelfont=bf,labelsep=period]{caption}
+\usepackage[section]{placeins}
+\usepackage[colorlinks=true,allcolors=blue!55!black]{hyperref}
+
+\graphicspath{{../../benchmarks/figures_v011/}}
+\input{numbers_v011.tex}
+
+% Typography macros (single-source style)
+\newcommand{\Taris}{\textsc{Taris}}
+\newcommand{\MsSpec}{\textsc{MsSpec}}
+\newcommand{\EDAC}{\textsc{EDAC}}
+\newcommand{\MSCD}{\textsc{MSCD}}
+\newcommand{\dd}{\mathrm{d}}
+\newcommand{\ii}{\mathrm{i}}
+\newcommand{\lmax}{\ell_{\max}}
+\newcommand{\vect}[1]{\mathbf{#1}}
+\newcommand{\mat}[1]{\mathsf{#1}}
+\newcommand{\Kmat}{\mat{K}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\Rmt}{r_{\mathrm{MT}}}
+\newcommand{\Vzero}{V_0}
+\newcommand{\Sig}{\Sigma_{\mathrm{HL}}}
+
+\title{\textbf{First-Principles Analytical Verification, Cross-Code Truth-Value Audit, and Thesis Architecture for \Taris{}~(\code{v0.1.1} Candidate)}}
+\author{Mohammed Benaissa \\ \small Technical Verification \& Research Monograph (tested on package \code{v\TarisVersion})}
+\date{December 15, 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We present the first-principles mathematical verification, cross-code drop-in benchmark audit, and physical truth-value diagnosis for \Taris{}~(pre-release \code{v0.1.1} benchmark suite executed on build \code{v\TarisVersion}), a standalone C23/C++20 and Python engine for relativistic atomic potentials, complex optical self-energies, single-site scattering $t$-matrices, and electric-dipole/quadrupole radial transition integrals in excited-state electron spectroscopies (PED, ARPEFS, XAS, CDAD, and LEED). To separate intrinsic mathematical correctness from legacy convention differences across external multiple-scattering solvers, verification is organised into a strict hierarchy: six exact analytical and Method of Manufactured Solutions (MMS) oracles (Tier~0) followed by nine multi-material, multi-shell, 1D/2D stereographic and experimental drop-in tests (\code{M1}--\code{M9}) across \EDAC{}, \MsSpec{}, and \MSCD{} on 34--51 atom clusters. Tier~0 oracles caught an $O(h^2)$ midpoint potential interpolation flaw in the continuum Runge--Kutta solver; upgrading to four-point cubic Lagrange interpolation restored fourth-order convergence (empirical slope $\TSixOrderNR$, finest phase error $\TSixFinestErr\,\mathrm{rad}$) and reduced analytical square-well and Dirac continuum errors to $\sim 10^{-8}$--$10^{-7}$. In 2D stereographic and dynamical scattering drop-ins, \Taris{} matches \EDAC{} down to $R_P = \MOneBStRP$ (\code{M1B}, Pearson $r = \MOneBStPear$), $R_P = \MEightLeedRP$ on LEED~$I(V)$ (\code{M8}, $r = \MEightLeedPear$), and $r = \MSevenBPear$ with $100\%$ sign agreement on off-mirror circular dichroism (\code{M7B}, $\phi = 25^\circ$). Realistic 42-atom \MsSpec{} testing (\code{M1A}) exposed a four-column header formatting bug in the \MsSpec{} exporter, while our radial truth-value audit uncovered and resolved both a \code{fort.55} principal square-root branch convention ($\mathrm{Re} \ge 0$, improving \code{M3} to $R_P = \MThreeRP$, $R_P(\chi) = \MThreeRPChi$ and unmasking the true potential sensitivity on \code{M5 Si 2p} at $R_P(I) = \MFiveRP$) and an apples-to-apples \code{XAS} unit comparison (\code{M8}, \MEightXasTarD{} vs.\ \MEightXasMsD{} in uniform \code{fort.55} units). Finally, we diagnose why disordered $N=500$ clusters currently saturate at $\MNineFiveHunCold\,\mathrm{s}$ and lay out the strictly \Taris{}-scoped Agile version-to-publication trajectory (\code{v0.1.0}/\code{v0.1.1} $\to$ \code{v0.2.0}--\code{v0.7.0}, with \code{v1.0.0} strictly user-gated) and publishable PhD thesis architecture grounded in our living Research Compendium (\code{IDEA-001}--\code{IDEA-060}).
+\end{abstract}
+
+\section{Physical Formalism \& Numerical Architecture of \Taris{}}
+\label{sec:formalism}
+
+\Taris{} computes single-site scattering properties and core-to-continuum matrix elements cleanly from atomic first principles in memory (with explicit, decoupled exporters only where external codes are driven). Its pipeline consists of four decoupled modules exposed via a stable C23 ABI (\code{libradscat} / \code{libtaris}) and high-level Python interfaces:
+
+\begin{enumerate}
+  \item \textbf{Relativistic Dirac--Fock--Slater Atomic SCF (\code{atomic\_scf}):} For each element ($Z = 1\dots 103$), orbital occupation, and core-hole screening state (ground state, Slater half-core-hole transition state, or $Z+1$ equivalent core), \Taris{} solves the self-consistent coupled radial Dirac equations on a logarithmic grid,
+  \begin{equation}
+    \frac{\dd P_\kappa}{\dd r} + \frac{\kappa}{r} P_\kappa = \left[2c + \frac{\varepsilon - V_{\mathrm{at}}(r)}{c}\right] Q_\kappa \ , \qquad
+    \frac{\dd Q_\kappa}{\dd r} - \frac{\kappa}{r} Q_\kappa = -\frac{\varepsilon - V_{\mathrm{at}}(r)}{c} P_\kappa \ ,
+    \label{eq:dirac_scf}
+  \end{equation}
+  where $c = \alpha^{-1} \approx 137.035999\,\mathrm{a.u.}$, $\kappa = \mp(\ell + \tfrac{1}{2})$ for $j = \ell \pm \tfrac{1}{2}$, and exchange-correlation uses Kohn--Sham/Slater $X\alpha$ with Latter tail correction.
+
+  \item \textbf{Mattheiss--L\"owdin Muffin-Tin Superposition (\code{muffintin}):} Inside a cluster of sites $\{\vect{R}_i\}_{i=1}^N$, the spherical atomic charge density $\rho_j(r)$ and Coulomb potential $V^{\mathrm{Coul}}_j(r)$ of every neighbour $j \neq i$ at bond distance $d_{ij} = \|\vect{R}_j - \vect{R}_i\|$ are spherically averaged around site $i$ via L\"owdin's $\alpha$-function expansion:
+  \begin{equation}
+    \bar{f}_{j\to i}(r) = \frac{1}{2 d_{ij} r} \int_{|d_{ij} - r|}^{d_{ij} + r} r' f_j(r')\,\dd r' \ .
+    \label{eq:lowdin_avg}
+  \end{equation}
+  Summing overlaps across the cluster defines the neutral touching muffin-tin radii $\Rmt^{(i)}$ (Norman criterion or user geometry), the interstitial density $\rho_{\mathrm{int}}$ (parametrized by $r_s = (3 / 4\pi \rho_{\mathrm{int}})^{1/3}$), and the interstitial inner potential $\Vzero(E) = V_{\mathrm{Coul,int}} + \Sigma(r_s, E)$.
+
+  \item \textbf{Five Exchange-Correlation \& Complex Optical Self-Energy Modes:} For excited-state spectroscopies at kinetic energy $E$, \Taris{} evaluates five selectable XC/self-energy models using offline 2D Chebyshev minimax tables free of quadrature jitter: real $X\alpha$, real Dirac--Hara, real Hedin--Lundqvist, Dirac--Hara + $\ii\,\mathrm{Im}\,\Sig$, and full complex Hedin--Lundqvist plasmon-pole $\Sig(k/k_F, r_s)$ yielding complex internal momentum $k(E) = \sqrt{(E + E_F) - \Sigma(r_s, E)}$ (in Rydberg units).
+
+  \item \textbf{Fourth-Order Continuum Scattering \& Gregory Radial Transition Integrals:} Across each partial wave $\ell \le \lmax$ (non-relativistic Schr\"odinger \code{nr}, scalar-relativistic Koelling--Harmon \code{sr}, or full two-component Dirac spin--orbit \code{so}), \Taris{} integrates the continuum radial equation outwards from the origin to $\Rmt$, matches logarithmic derivatives to complex-argument spherical Riccati--Bessel/Hankel functions $j_\ell(z)$ and $h_\ell^+(z)$ evaluated via Miller downward + Steed CF1/CF2 recurrences, and obtains the single-site $t$-matrix
+  \begin{equation}
+    t_\kappa(E) = \frac{1}{k(E)}\, e^{\ii\delta_\kappa(E)} \sin\delta_\kappa(E) \ , \qquad
+    S_\kappa(E) = 1 + 2\ii k(E)\, t_\kappa(E) \ ,
+    \label{eq:tmat_siegel}
+  \end{equation}
+  alongside E1 ($\ell_0 \pm 1$) and E2 ($\ell_0, \ell_0 \pm 2$) radial integrals evaluated by high-order Gregory quadrature.
+\end{enumerate}
+
+\section{Verification Methodology \& Truth-Value Hierarchy}
+\label{sec:hierarchy}
+
+A central epistemic trap in developing a new scientific spectroscopy engine is relying solely on \emph{code-to-code} agreement against an older reference implementation. When two complex codes disagree on a subtle low-energy or heavy-element spectrum (e.g.\ \code{Si 2p} at $100\,\mathrm{eV}$ or \code{W 4f} at $500\,\mathrm{eV}$), cross-code comparison alone cannot tell \emph{which code is mathematically or physically right}. Both codes also incorporate specific legacy approximations (different muffin-tin prescriptions, core-hole relaxation models, or radial cutoffs) that confound numerical accuracy with physical model choices.
+
+To establish unambiguous \textbf{truth value}, our \code{v0.1.1} verification protocol separates the validation space into two cleanly orthogonal layers:
+\begin{itemize}
+  \item \textbf{Tier~0 (Absolute Mathematical \& Numerical Truth):} Tests run through \Taris{}'s \emph{production} C++ solvers (\code{taris\_solve\_custom\_continuum}, \code{taris\_run\_atomic\_scf}, \code{taris\_build\_muffintin}, \code{taris\_compute\_radial\_integrals}) against closed-form analytical solutions and the Method of Manufactured Solutions (MMS). Here, discrepancies have zero model ambiguity: any residual above numerical discretization order indicates a genuine implementation defect.
+  \item \textbf{Cross-Code Drop-In Matrix (\code{M1}--\code{M9}):} Once production solvers pass Tier~0 to $\lesssim 10^{-8}$--$10^{-5}$, \Taris{} exports $t$-matrices and radial transition elements directly into unmodified \MsSpec{} (path-expansion Rehr--Albers), \EDAC{} (exact $z$-axis rotation + Haydock recursion), and \MSCD{} (measured ARPEFS comparison) on realistic 34--51 atom clusters. Three-way ablations (Native vs.\ Native+$t_\ell$-only vs.\ Native+$t_\ell$+radial integrals) pinpoint whether any remaining spectral differences originate in potential construction ($t_\ell$) or transition matrix elements.
+\end{itemize}
+
+\section{Tier~0 Analytical \& MMS Oracles}
+\label{sec:tier0}
+
+Six analytical and MMS oracles were derived, implemented in \code{run\_tier0\_analytical\_oracles.py}, and wired into the permanent regression suite:
+
+\begin{enumerate}
+  \item \textbf{Oracle~1 — Complex Optical Spherical Square Well:} For constant complex well $V(r) = -(V_R + \ii V_I)\,\Theta(a - r)$ ($V_R = 25\,\mathrm{eV}$, $V_I = 6\,\mathrm{eV}$, $a = 2.4\,a_0$), continuity at $r = a$ gives the closed-form $t$-matrix with internal wavevector $q = \sqrt{k_0^2 - V}$ and exact total absorption cross-section $\sigma_{\mathrm{abs}} = \frac{\pi}{k_0^2}\sum_{\ell=0}^{\lmax} (2\ell+1)(1 - |S_\ell|^2)$ obeying Siegel passivity $|S_\ell| \le 1$.
+  \item \textbf{Oracle~2 — Exact Relativistic Dirac Square Well:} Inside a deep well ($V = -100\,\mathrm{Ry}$), exact coupled $(P_\kappa, Q_\kappa)$ radial solutions scale as $P_\kappa \propto j_\ell(qr)$ and $Q_\kappa \propto \frac{q c}{E + 2mc^2 - V}\,\mathrm{sgn}(\kappa)\,j_{\bar{\ell}}(qr)$ ($\bar{\ell} = \ell - \mathrm{sgn}(\kappa)$), yielding exact spin-orbit resolved $t_\kappa^{\pm}$ and quantifying scalar-relativistic vs.\ non-relativistic kinematic shifts ($\TTwoSrNrShift\,\mathrm{a.u.}$).
+  \item \textbf{Oracle~3 — Exact Hydrogenic / Coulomb Atom (Bound, Continuum, Dipole):} With exchange disabled (\code{alpha\_xalpha = 0}) on a single-electron ion, \Taris{}'s Dirac SCF reproduces Gordon's exact fine-structure $1s_{1/2}$ binding energy across $Z = 1\dots 92$ to relative error $\TThreeBoundRel$; on $V(r) = -2Z/r$, Coulomb continuum $t_\ell$ and $1s \to k p$ dipole matrix elements match closed-form Coulomb phase shifts and the Gordon--Stobbe analytical dipole formula.
+  \item \textbf{Oracle~4 — Smooth P\"oschl--Teller Potential \& Levinson Continuity:} $V(r) = -\frac{\lambda(\lambda+1)}{\alpha^2 \cosh^2(r/a)}$ ($\lambda = 2$, possessing $N_b = 2$ bound states) yields an exact Gamma-function $\ell=0$ phase shift $\delta_0(E)$ approaching $N_b\pi = 2\pi$ as $E \to 0^+$.
+  \item \textbf{Oracle~5 — Analytical Slater-Exponential L\"owdin Superposition:} For $f(r') = e^{-\alpha r'}$ displaced by $d$, Eq.~\eqref{eq:lowdin_avg} integrates analytically on paper, directly validating \Taris{}'s spherical overlap weights.
+  \item \textbf{Oracle~6 — Method of Manufactured Solutions (MMS) Convergence Order:} Prescribing exact manufactured continuum wave $u_{\mathrm{ex}}(r) = r^{\ell+1} e^{-\beta r}(1 + \gamma r)$ inverts the Schr\"odinger operator into exact potential $V_{\mathrm{MMS}}(r)$, isolating pure ODE discretization order across grid refinements $h, h/2, h/4, h/8, h/16$.
+\end{enumerate}
+
+\begin{figure*}[!htb]
+  \centering
+  \includegraphics[width=0.98\textwidth]{fig0_tier0_analytical_mms.png}
+  \caption{Tier~0 first-principles analytical and MMS verification suite (6/6 passing). \textbf{(a)}~Complex optical square well $t_{\ell=1}(E)$ (\code{Re} and \code{Im} parts) vs.\ exact Bessel matching. \textbf{(b)}~Dirac square well error $\Delta t^+_\ell$ across $\ell=0\dots 8$. \textbf{(c)}~Exact Coulomb Gordon--Stobbe E1 dipole element $|R_{1s\to p}(k)|$ vs.\ \Taris{}. \textbf{(d)}~Smooth P\"oschl--Teller $\delta_0(E)$ approaching the Levinson limit $2\pi$ ($N_b=2$). \textbf{(e)}~Closed-form Slater--L\"owdin spherical overlap verification. \textbf{(f)}~MMS log-log grid refinement confirming restored $O(h^4)$ convergence (slope $\TSixOrderNR$).}
+  \label{fig:tier0}
+\end{figure*}
+
+\paragraph{Truth-Value Bug Caught by Tier~0:} During initial execution of Oracle~6, the continuum solver exhibited an empirical convergence order of only $\approx 2.34$ despite using a fourth-order Runge--Kutta (RK4) integrator. Inspecting \code{src/core/continuum.cpp} revealed the root cause: the RK4 half-step potential $V(r_{i+1/2})$ was computed via a two-point weighted midpoint average $\frac{1}{2}(r_i V_i + r_{i+1} V_{i+1}) / r_{i+1/2}$, which carries an $O(h^2)$ geometric error on non-Coulomb potentials. Replacing it with four-point cubic Lagrange interpolation (\code{interp\_v\_cubic}) across \code{nr}, \code{sr}, and \code{so} channels plus exact $z=0$ boundary initialization restored empirical slope $\TSixOrderNR$ and dropped analytical errors by two to four orders of magnitude (Table~\ref{tab:tier0}).
+
+\begin{table}[!htb]
+  \centering
+  \caption{Summary of Tier~0 analytical and MMS verification accuracy achieved by \Taris{}~(\code{v0.1.1} suite, build \code{v\TarisVersion}) after restoring $O(h^4)$ cubic-Lagrange midpoint interpolation.}
+  \label{tab:tier0}
+  \footnotesize
+  \setlength{\tabcolsep}{4pt}
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{llll}
+    \toprule
+    Oracle & Test Domain & Measured Accuracy / Convergence & Status \\
+    \midrule
+    1. Complex Optical Sq.\ Well & $50\text{--}1000\,\mathrm{eV}$, $\ell \le 15$, $\mathrm{Im}\,V\neq 0$ & $\max|\Delta t| = \TOneMaxDt$, $\sigma_{\mathrm{abs}}$ rel.\ = $\TOneSigmaRel$ & Pass \\
+    2. Relativistic Dirac Sq.\ Well & Coupled $\kappa = \pm(\ell+1/2)$, $-100\,\mathrm{Ry}$ & $\max|\Delta t^+| = \TTwoMaxDtPlus$, $\max|\Delta t^-| = \TTwoMaxDtMinus$ & Pass \\
+    3. Hydrogenic / Coulomb & $Z=1\dots 92$ Dirac $1s$, $t_\ell^{\mathrm{Coul}}$, Stobbe E1 & $1s$ rel.\ = $\TThreeBoundRel$, $t_\ell$ = $\TThreeCoulombErr$, E1 = $\TThreeStobbeRel$ & Pass \\
+    4. P\"oschl--Teller & Smooth well, $10\text{--}1000\,\mathrm{eV}$, $N_b=2$ & $\max|\Delta\delta_0| = \TFourMaxDelta\,\mathrm{rad}$ & Pass \\
+    5. Slater--L\"owdin Avg.\ & Two-center $e^{-\alpha r}$ superposition & $\max\mathrm{rel.\ err} = \TFiveRelErr$ & Pass \\
+    6. MMS Convergence & 5 logarithmic-grid refinements & Empirical slope = $\TSixOrderNR$, finest = $\TSixFinestErr\,\mathrm{rad}$ & Pass \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
+
+\section{Cross-Code Drop-In Validation (\code{M1}--\code{M8}) \& Experimental Anchor}
+\label{sec:cross_code}
+
+With mathematical correctness verified at Tier~0, \Taris{} was tested as a drop-in single-site scattering and radial-integral generator inside three unmodified external multiple-scattering codes on 34--51 atom surface clusters spanning $s$, $p$, $d$, and $f$ core levels, energies from $50$ to $1200\,\mathrm{eV}$, ionic oxides (\code{MgO}), covalent semiconductors (\code{Si}), heavy $5d$ metals (\code{W}), circular dichroism (\code{CDAD}), \code{XAS}, and \code{LEED}~$I(V)$ (Table~\ref{tab:m1m8}).
+
+\begin{table}[!htb]
+  \centering
+  \caption{Cross-code drop-in comparison (\code{M1}--\code{M8}) comparing unmodified native runs against identical runs driven by \Taris{} $t$-matrices and radial transition integrals. Metrics report Pendry $R_P$ on both raw intensity $I$ and normalized $\chi$, $R_1$, and Pearson $r$.}
+  \label{tab:m1m8}
+  \footnotesize
+  \setlength{\tabcolsep}{4pt}
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{lllcccc}
+    \toprule
+    Case & System & Observable & $R_P(I)$ & $R_P(\chi)$ & $R_1$ & Pearson $r$ \\
+    \midrule
+    M1A (\MsSpec{}) & 42-at \code{Cu(001) 2p} @ 300 eV & 1D $\theta$ ($0\text{--}76^\circ$) & \MOneAThRP & \MOneAThRPChi & \MOneAThROne & \MOneAThPear \\
+    M1A (\MsSpec{}) & 42-at \code{Cu(001) 2p} @ 300 eV & 1D $\phi$ ($\theta=45^\circ$) & \MOneAPhRP & \MOneAPhRPChi & \MOneAPhROne & \MOneAPhPear \\
+    M1A (\MsSpec{}) & 42-at \code{Cu(001) 2p} @ 300 eV & \textbf{2D Stereo} ($20\times 60$) & \textbf{\MOneAStRP} & --- & \MOneAStROne & \textbf{\MOneAStPear} \\
+    M1B (\EDAC{}) & 50-at \code{Cu(001) 2p} @ 297 eV & 1D $\theta$ ($0\text{--}76^\circ$) & \MOneBThRP & \MOneBThRPChi & \MOneBThROne & \MOneBThPear \\
+    M1B (\EDAC{}) & 50-at \code{Cu(001) 2p} @ 297 eV & \textbf{2D Stereo} ($20\times 60$) & \textbf{\MOneBStRP} & --- & \MOneBStROne & \textbf{\MOneBStPear} \\
+    M2 (\MSCD{} +phases) & \code{Cu(111) 3p} ARPEFS & 1D $k$-scan & \MTwoPsNatRPI & \MTwoPsNatRPChi & \MTwoPsNatROneI & \MTwoPsNatPearChi\ ($\chi$) \\
+    M2 (\MSCD{} +full) & \code{Cu(111) 3p} ARPEFS & 1D $k$-scan & \MTwoFullNatRPI & \MTwoFullNatRPChi & \MTwoFullNatROneI & \MTwoFullNatPearChi\ ($\chi$) \\
+    M3 (\MsSpec{}) & 42-at \code{Cu(001) 2p} @ 1200 eV & 1D $\theta$ ($\lmax=24$) & \MThreeRP & \MThreeRPChi & \MThreeROne & \MThreePear \\
+    M4 (\MsSpec{}) & 51-at \code{MgO(001) O 1s} @ 400 eV & 1D $\theta$ / \textbf{2D Stereo} & \MFourRP\ / \MFourStRP & \MFourRPChi & \MFourROne\ / \MFourStROne & \MFourPear\ / \MFourStPear \\
+    M5 (\MsSpec{}) & 40-at \code{Si(001) 2p} @ 100 eV & 1D $\theta$ ($0\text{--}76^\circ$) & \MFiveRP & \MFiveRPChi & \MFiveROne & \MFivePear \\
+    M6 (\MsSpec{}) & 34-at \code{Ag(001) 3d} @ 400 eV & 1D $\theta$ ($d \to p,f$) & \MSixRP & \MSixRPChi & \MSixROne & \MSixPear \\
+    M7A (\MsSpec{}) & \code{W(001) 4f} @ 500 eV & 1D $\theta$ ($f \to d,g$) & \MSevenARP & \MSevenARPChi & \MSevenAROne & \MSevenAPear \\
+    M7B (\EDAC{} CDAD) & 50-at \code{Cu(001) 2p}, $\phi=25^\circ$ & \code{LCP - RCP} asym & --- & --- & $\mathrm{sign}=\MSevenBSign$ & \textbf{\MSevenBPear} \\
+    M8 (\EDAC{} LEED) & 14-at \code{Cu(001)} (0,0) beam & $I(V)$ ($50\text{--}250\,\mathrm{eV}$) & \textbf{\MEightLeedRP} & --- & \MEightLeedROne & \textbf{\MEightLeedPear} \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
+
+\paragraph{Export Bug Caught by Moving Beyond Toy Clusters:} Scaling the \MsSpec{} cluster from 4 atoms (\code{v0.1.0}) to 42 atoms (\code{M1A}, 24 inequivalent prototypes) immediately uncovered a silent truncation bug in \code{python/taris/io/msspec.py:write\_tmatrix\_tl}: \MsSpec{}'s Fortran parser reads prototype $\lmax$ rows using \code{FORMAT(4(7X,I2))} (4 integers per line), whereas our \code{v0.1.0} writer wrapped lines at 8 integers. That defect was invisible for $N_{\mathrm{proto}} \le 8$. Fixing the chunk stride to 4 and adding regression test \code{test\_7} ($N_{\mathrm{proto}}=24$) resolved the failure permanently.
+
+\begin{figure*}[!htb]
+  \centering
+  \includegraphics[width=0.96\textwidth]{fig1_m1_stereograms_and_1d_ablations.png}
+  \caption{Full-hemisphere 2D polar stereographic projections ($\theta = 0\text{--}76^\circ$, $\phi = 0\text{--}360^\circ$) and 1D scans for \code{M1A} (\MsSpec{} 42-atom Cu, top row) and \code{M1B} (\EDAC{} 50-atom Cu, middle row), with difference maps $|\tilde{I}_{\mathrm{Taris}} - \tilde{I}_{\mathrm{Native}}|$ (right column) and 3-way 1D ablations (bottom row).}
+  \label{fig:m1}
+\end{figure*}
+
+\begin{figure*}[!htb]
+  \centering
+  \includegraphics[width=0.98\textwidth]{fig2_m2_mscd_arpefs_vs_exp.png}
+  \caption{\code{M2} \MSCD{} \code{Cu(111) 3p} ARPEFS 3-way drop-in validation against experimental data (\code{excupk01.txt}). \textbf{(a)}~Normalized $\chi(k)$ oscillatory fine structure. \textbf{(b)}~Raw angle-resolved intensity $I(k)$ showing spline/background sensitivity under full radial replacement. \textbf{(c)}~Explicit $\chi(k)$ Pendry $R_P$ and Pearson $r$ against both \MSCD{} Native and experiment.}
+  \label{fig:m2}
+\end{figure*}
+
+\begin{figure*}[!htb]
+  \centering
+  \includegraphics[width=0.98\textwidth]{fig3_m3_to_m8_physics_matrix.png}
+  \caption{Multi-material, multi-shell, relativistic, circular-dichroism, and LEED verification (\code{M3}--\code{M8}). \textbf{(a)}~\code{Cu 2p} at $1200\,\mathrm{eV}$ ($\lmax=24$). \textbf{(b)}~Ionic \code{MgO(001) O 1s}. \textbf{(c)}~Low-KE \code{Si 2p} at $100\,\mathrm{eV}$. \textbf{(d)}~\code{Ag 3d}. \textbf{(e)}~Heavy \code{W 4f}. \textbf{(f)}~Dirac spin--orbit splitting $|t_{\ell+1/2} - t_{\ell-1/2}|$ vs.\ scalar--nonrelativistic difference in W. \textbf{(g)}~Off-mirror \code{EDAC} CDAD asymmetry at $\phi=25^\circ$. \textbf{(h)}~Dynamical \EDAC{} LEED $I(V)$ of \code{Cu(001)}.}
+  \label{fig:m3m8}
+\end{figure*}
+
+\section{Truth-Value \& Discrepancy Analysis}
+\label{sec:truth_value}
+
+Why does \Taris{} agree almost identically with \EDAC{} (\code{M1B} $R_P=\MOneBStRP$, \code{M7B} $r=\MSevenBPear$, \code{M8} $R_P=\MEightLeedRP$) while showing $R_P \approx 0.03\text{--}0.25$ against \MsSpec{} on specific channels (\code{M1A}, \code{M5}, \code{M7A})? Examining the raw intermediate $t$-matrices, $\Vzero$, $\Rmt$, and radial dipole elements stored in \code{v011\_bulletproof\_results.json} reveals four clean, physically grounded explanations:
+
+\begin{enumerate}
+  \item \textbf{True Agreement on Dynamical Scattering Physics (\EDAC{} Benchmarks):} \EDAC{} uses Salvat's modern coupled radial Dirac solver (\code{RADIAL}), modern muffin-tin overlapping, and full multiple-scattering recursion. Matching \EDAC{} across 2D stereograms ($R_P = \MOneBStRP$, $r = \MOneBStPear$), energy-dependent LEED $I(V)$ ($R_P = \MEightLeedRP$, $r = \MEightLeedPear$), and delicate relative phase-shift interference in circular dichroism ($r = \MSevenBPear$, $\mathrm{max}\,|A_{\mathrm{CDAD}}| = \MSevenBMaxNat$ vs.\ $\MSevenBMaxTar$) proves that \Taris{}'s underlying physics—potential superposition, complex Hedin--Lundqvist self-energy, and continuum partial-wave phase shifts—is sound across energy and helicity.
+
+  \item \textbf{3-Way Ablation Separates Potential Construction from Transition Integrals (\code{M1A}):} In \code{M1A} (\code{42-at Cu 2p}), swapping \emph{only} \Taris{} $t_\ell$ into \MsSpec{} while keeping \MsSpec{}'s native radial integrals gives $R_P(\theta) = \MOneAThTlOnlyRP$ ($R_P(\mathrm{stereo}) = \MOneAStTlOnlyRP$); additionally swapping \Taris{}'s E1/E2 radial integrals slightly \emph{improves} agreement to $R_P(\theta) = \MOneAThRP$ ($R_P(\mathrm{stereo}) = \MOneAStRP$). Thus the dominant difference against \MsSpec{} ($|\Delta t_\ell|_{\mathrm{mean}} = \MOneATlDiff$) originates in the Mattheiss atomic density/muffin-tin potential prescription (explicit L\"owdin overlap and Norman-radius choice vs.\ legacy \MsSpec{} parameterization), rather than the continuum ODE or radial integration.
+
+  \item \textbf{Resolved \code{fort.55} Principal-Branch Convention in $2p \to s$ Radial Integrals (\code{M5} and \code{M3}):} Auditing \code{phagen\_scf.f} directly resolved why raw \Taris{} outputs initially showed a sign inversion on $R_{2p\to s}$ at \code{M5} (\code{Si 2p @ 100 eV}) and \code{M3} (\code{Cu 2p @ 1200 eV}):
+  \begin{itemize}
+    \item \MsSpec{} computes squared elements $\code{dmxx}(i) \propto \langle u_k | r | u_{n_0\ell_0}\rangle^2$ and writes \code{fort.55} via \code{sqrt(dmxx * xe / pi / l\_f)}, which \emph{always enforces the principal square-root branch ($\mathrm{Re} \ge 0$)} across resonances. Updating \code{python/taris/io/msspec.py:write\_tmatrix\_rad} to fold exported complex matrix elements onto $\mathrm{Re} \ge 0$ aligned both channels cleanly (`M5`: $\MFiveRadNatS$ vs.\ $\MFiveRadTarS$, and $\MFiveRadNatD$ vs.\ $\MFiveRadTarD$; `M3`: $\MThreeRadNatS$ vs.\ $\MThreeRadTarS$), while leaving \Taris{}'s internal signed \code{radial.e1} and \EDAC{} untouched.
+    \item \emph{Truth-Value Outcome:} Applying the exact principal branch improved \code{M3} (\code{Cu 2p @ 1200 eV}) from $R_P(I)=0.0480$ ($R_P(\chi)=0.0242$) down to $R_P(I)=\MThreeRP$ ($R_P(\chi)=\MThreeRPChi$, $r=\MThreePear$). Crucially, on \code{M5} (\code{Si 2p @ 100 eV}), fixing the branch unmasked an \emph{accidental error cancellation}: keeping \MsSpec{}'s native \code{tmatrix.rad} with \Taris{}'s $t_\ell$ alone yields $R_P(I)=0.3232$, whereas adding \Taris{}'s principal-branch \code{tmatrix.rad} \emph{improves} agreement to $R_P(I)=\MFiveRP$ ($R_P(\chi)=\MFiveRPChi$, $r=\MFivePear$). The remaining $R_P$ on diamond-lattice \code{Si(001)} at $100\,\mathrm{eV}$ therefore comes solely from open-lattice muffin-tin radius / $\Vzero$ differences in $t_0, t_2$, not the radial dipole sign.
+  \end{itemize}
+
+  \item \textbf{Background Shape vs.\ Diffraction Fine Structure \& Apples-to-Apples \code{M8 XAS} Normalization (\code{M7A}, \code{M2}, \code{M8}):}
+  On heavy \code{W 4f} (\code{M7A}), raw $I(\theta)$ gives $R_P(I) = \MSevenARP$, yet normalized $\chi(\theta)$ drops by more than half to $R_P(\chi) = \MSevenARPChi$ ($r = \MSevenAPear$), showing that peak positions and diffraction modulations match well while low-frequency background tilt differs between \Taris{} and \MsSpec{} scalar-relativistic $V(r)$. Similarly, in \code{M2} (\code{Cu(111) 3p} ARPEFS), \code{MSCD + Taris Phases} tracks native \code{MSCD} closely ($R_P(\chi) = \MTwoPsNatRPChi$, $r = \MTwoPsNatPearChi$), while full radial substitution degrades $I(k)$ slope ($R_P(I) = \MTwoFullNatRPI$) because \MSCD{} computes atomic background spline $I_0(k)$ from the unnormalized radial matrix elements. Against experiment (\code{excupk01.txt}), native \code{MSCD} ($R_P = \MTwoNatExpRP$) and \code{MSCD + Taris} ($R_P = \MTwoPsExpRP\text{--}\MTwoFullExpRP$) sit in the expected muffin-tin accuracy floor ($R_P \sim 0.45\text{--}0.51$) without full-potential / structural relaxation fitting. Finally, the initial apparent discrepancy in \code{M8 XAS} (\code{Cu 2p -> d} at $100\,\mathrm{eV}$: raw \MEightXasTarDRaw{} vs.\ \MsSpec{} \MEightXasMsD) proved to be a unit-comparison artifact: comparing both codes in uniform \code{fort.55} units ($\mathrm{conj}((R/t_\ell)\sqrt{k/\pi})$) yields \MEightXasTarD{} vs.\ \MEightXasMsD{} for $2p \to d$ and \MEightXasTarS{} vs.\ \MEightXasMsS{} for $2p \to s$.
+\end{enumerate}
+
+\section{Self-Energy Models, IMFP \& Disordered Scaling (\code{M9})}
+\label{sec:m9}
+
+\begin{figure*}[!htb]
+  \centering
+  \includegraphics[width=0.95\textwidth]{fig4_m9_xc_modes_and_scaling.png}
+  \caption{\code{M9} validation of all five XC/self-energy modes and disordered scaling. \textbf{(a)}~Real self-energy shift $\mathrm{Re}\,\Sigma(E)$ across $25\text{--}1200\,\mathrm{eV}$ ($r_s = \MNineRsInt\,a_0$). \textbf{(b)}~Imaginary plasmon/single-particle damping $\mathrm{Im}\,\Sigma(E)$. \textbf{(c)}~Resulting inelastic mean free path $\lambda(E)$ vs.\ the analytical Tanuma--Powell--Penn (\code{TPP-2M}) formula for Cu. \textbf{(d)}~Isolated subprocess wall time and Peak Host RSS vs.\ disordered Cu cluster size $N = 10\dots 500$ ($\sigma = 0.08\,\text{\AA}$, all atoms unique prototypes).}
+  \label{fig:m9}
+\end{figure*}
+
+Figure~\ref{fig:m9}(a)--(c) confirms physically consistent behaviour across all five self-energy models: static $X\alpha$ stays constant near $-7.2\,\mathrm{eV}$, Dirac--Hara weakens smoothly toward zero at high kinetic energy, Hedin--Lundqvist exhibits the plasmon-pole damping peak near $\sim 55\text{--}60\,\mathrm{eV}$, and the derived IMFP tracks the \code{TPP-2M} curve closely in the $100\text{--}400\,\mathrm{eV}$ PED regime (divergence below $\sim 50\,\mathrm{eV}$ and slightly longer $\lambda$ above $500\,\mathrm{eV}$ reflect free-electron jellium vs.\ $d$-band optical data in \code{TPP-2M}).
+
+Table~\ref{tab:scaling} documents isolated-subprocess performance on thermally disordered \code{Cu} clusters ($\sigma = 0.08\,\text{\AA}$), where symmetry collapses and every atom requires its own prototype ($N_{\mathrm{proto}} = N$). All runs achieve exact bitwise determinism ($\max|\Delta t| = 0.00$). However, wall time grows superlinearly from $\MNineTenCold\,\mathrm{s}$ ($N=10$) to $\MNineTwoHunCold\,\mathrm{s}$ ($N=200$) and $\MNineFiveHunCold\,\mathrm{s}$ ($N=500$, Peak RSS $\MNineFiveHunRSS\,\mathrm{MB}$), and an earlier $N=1000$ run exceeded $13\,\mathrm{min}$ across its cold/warm pair because current \code{v0.1.1} Mattheiss density superposition evaluates $O(N_{\mathrm{proto}} \cdot N)$ overlaps without spatial cell pruning or SIMD kernels.
+
+\begin{table}[!htb]
+  \centering
+  \caption{Disordered \code{Cu} ($\sigma = 0.08\,\text{\AA}$, $400\,\mathrm{eV}$, $\lmax = 12$) scaling, peak host RSS, and determinism in isolated Python subprocesses.}
+  \label{tab:scaling}
+  \small
+  \begin{tabular}{cccccc}
+    \toprule
+    $N$ Atoms & Unique Prototypes & Cold Wall (s) & Warm Wall (s) & Peak RSS (MB) & Determinism $\max|\Delta t|$ \\
+    \midrule
+    10 & 10 & \MNineTenCold & \MNineTenWarm & \MNineTenRSS & $0.00\times 10^{0}$ \\
+    50 & 50 & \MNineFiftyCold & \MNineFiftyWarm & \MNineFiftyRSS & $0.00\times 10^{0}$ \\
+    200 & 200 & \MNineTwoHunCold & \MNineTwoHunWarm & \MNineTwoHunRSS & $0.00\times 10^{0}$ \\
+    500 & 500 & \MNineFiveHunCold & \MNineFiveHunWarm & \MNineFiveHunRSS & $0.00\times 10^{0}$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{\Taris{} Agile Roadmap \& Publishable Thesis Architecture (Compendium-Grounded)}
+\label{sec:thesis}
+
+All \Taris{} next-step planning and thesis structuring follow our living Research Compendium, \allowbreak\code{taris\_ideas\_compendium.pdf} (\code{IDEA-001}--\code{IDEA-060}), and strict Agile Version-to-Publication policy (\code{v0.0.x} $\to$ \code{v0.1.0}/\code{v0.1.1} $\to$ \code{v0.2.0}--\code{v0.7.0}, with \code{v1.0.0} strictly gated on explicit user approval). No separate completed work from external sessions is mixed into this roadmap.
+
+\subsection{Engine 1 (\Taris{}) Incremental Publication Ladder (\code{v0.1.0}--\code{v0.7.0})}
+
+\begin{table}[!htb]
+  \centering
+  \caption{\Taris{} Agile Version-to-Publication ladder from \code{taris\_ideas\_compendium.pdf}, Section~11.1 (\code{v1.0.0} strictly user-gated).}
+  \label{tab:taris_ladder}
+  \footnotesize
+  \setlength{\tabcolsep}{4pt}
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{lll}
+    \toprule
+    Version & Scientific \& Mathematical Scope (Compendium Ref.) & Target Deliverable / Publication \\
+    \midrule
+    \code{v0.1.0}/\code{v0.1.1} & Clean-sheet \code{FP64} relativistic SCF, Mattheiss, Continuum \& E1/E2 + Tier~0/\MsSpec{}/\EDAC{}/\MSCD{} verification & \textbf{Publication 1:} Clean-Sheet Relativistic Scattering Baseline \\
+    \code{v0.2.0} & Analytic-singularity extraction + 2D Chebyshev/Minimax $\Sig(k/k_F,r_s)$ (\code{IDEA-004}) & \textbf{Publication 2:} Sub-ms Chebyshev Self-Energy \\
+    \code{v0.3.0} & Core-shift invariance \& Wronskian distorted-wave ``core-jumping'' (\code{IDEA-001}) & \textbf{Publication 3:} Wronskian Core-Jumping \\
+    \code{v0.4.0} & Centrifugally-deflated Riccati--M\"obius \& Wigner--Eisenbud spectral $R$-matrix (\code{IDEA-002}) & \textbf{Publication 4:} All-Energy Spectral $R$-Matrix Scattering \\
+    \code{v0.5.0} & $O(N)$ Morton Z-order / Barnes--Hut FMM, P+E scheduling \& \code{AVX2+FMA3} ASM (\code{M9} bottleneck cure) & \textbf{Publication 5:} $O(N)$ Morton Cell-List + SIMD Kernels \\
+    \code{v0.6.0} & Perturbation-split multi-precision (\code{FP64}/\code{df64}/\code{FP32}/\code{TF32}/\code{BF16}/\code{FP16}) \& Tensor-Core GPU & \textbf{Publication 6:} Multi-Precision \& Ampere Tensor Cores \\
+    \code{v0.7.0} & Siegel $S$-matrix (\code{IDEA-019}), volumetric DFT/\code{CHGCAR}, full-potential $t_{LL'}$ \& $\partial t/\partial \vect{R}_i$ (\code{IDEA-016}) & \textbf{Publication 7:} Siegel Wave-Port, DFT \& Adjoint $t_{LL'}$ \\
+    \code{v1.0.0} & Unified mature \Taris{} (Engine~1) + Beyond-KKR Scattering (Engine~2, \code{IDEA-031}--\code{050}) & \textbf{Major Release:} Strictly on Explicit User Approval \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
+
+\subsection{Beyond-KKR Compendium Tracks \& Tightest 3--4 Paper Thesis Selection}
+
+Alongside Engine~1 (\Taris{} \code{v0.2.0}--\code{v0.7.0}), the Research Compendium establishes the theoretical and evolutionary Engine~2 stack to connect directly onto \Taris{} in memory/VRAM:
+\begin{itemize}
+  \item \textbf{Siegel--Herglotz Wave-Port \& Scattering-PAW Theory (Compendium Sections~6--8, \code{IDEA-019}--\code{030}, Paper~F):} Flux-normalized Siegel disk contraction matrices $S_i = I + 2\ii k T_i$ ($\|S_i\|_2 \le 1$), dual $|L\rangle \leftrightarrow |S^2\rangle$ Herglotz wavefront space / Rokhlin diagonal propagation (\code{IDEA-007}), and Redheffer $\star$-product octrees eliminating KKR origin blowup natively in \code{FP16}/\code{FP8}.
+  \item \textbf{Evolutionary Non-KKR Champions (\code{IDEA-031}--\code{050}, Compendium Section~9, Paper~G):} Three-generation co-design yielding Gen-3 Grand Champion \code{G3-C15} (unique-$(R,\gamma)$ 4-band radial tables + $16\times 16$ super-tiles, $604.2\times$ bottleneck reduction vs.\ legacy KKR~LU) and Exemplary-Rigor Co-Champion \code{G3-C16} (3-shell carrier-factored Chebyshev stacked-CSR SpMM, $0.000$ rigor penalty).
+  \item \textbf{AutoMath \& Lean-4 Formal Proof Gate (\code{IDEA-051}--\code{060}, Compendium Section~10, Paper~H):} Machine-checked Lean-4 equivalence, optical-damping pruning, and contraction certificates.
+\end{itemize}
+
+\paragraph{How to Shape a Cohesive, Publishable 3--4 Paper PhD Thesis Inside \Taris{}:} Publishing seven tiny incremental notes risks splitting impact; bundling coherently from the Compendium ladder gives four flagship, high-venue chapters:
+\begin{enumerate}
+  \item \textbf{Thesis Chapter 1 (\Taris{} \code{v0.1.0}/\code{v0.1.1} Foundation + \code{IDEA-001, 002, 004, 005} — Clean-Sheet Physics \& Mathematical Acceleration):} Pair our Tier~0/cross-code verified engine (\code{v0.1.1}, once the \code{M5} $2p\to s$ sign and \code{M8 XAS} checks are closed) with core-jumping, centrifugally-deflated Riccati/$R$-matrix spectral scans, and exact 2D Chebyshev $\Sig$ (\code{v0.2.0}--\code{v0.4.0}) as a unified \emph{JCTC} / \emph{CPC} flagship paper.
+  \item \textbf{Thesis Chapter 2 (\Taris{} \code{v0.5.0}--\code{v0.6.0} — Linear-Scaling Systems \& Hardware Co-Design):} Combine $O(N)$ Morton cell lists / Barnes--Hut FMM (curing the \code{M9} $N=500$ $\MNineFiveHunCold\,\mathrm{s}$ scaling bottleneck for disordered nanoparticles), surgical \code{AVX2+FMA3} kernels, and perturbation-split \code{FP64}--\code{FP16} Ampere Tensor Cores with guaranteed unitarity bounds.
+  \item \textbf{Thesis Chapter 3 (\Taris{} \code{v0.7.0} + Compendium Paper~F — Siegel--Herglotz Wave-Port, DFT \& Adjoint $t_{LL'}$):} Upgrade from spherical muffin-tins to full-potential $t_{LL'}$/\code{CHGCAR} inside the flux-contractive Siegel--Herglotz framework, unlocking exact adjoint structural gradients $\nabla_{\vect{R}} R_P$ (\code{IDEA-016}) against experiment.
+  \item \textbf{Thesis Chapter 4 (Compendium Papers~G \& H — Evolutionary Non-KKR \code{FP8} Solvers \& Lean-4 Certificates):} Deliver the converged Gen-3 non-KKR multiple-scattering architecture (\code{G3-C15}/\code{G3-C16}) backed by formal Lean-4 mathematical guarantees, culminating in user-approved \code{Taris v1.0.0}.
+\end{enumerate}
+
+\noindent\textbf{Ready State for Tagging \code{v0.1.1} \& Starting \code{v0.2.0}:} Both baseline questions surfaced in our initial audit---\code{fort.55} principal square-root branch alignment (\code{M3}/\code{M5}) and uniform-unit \code{M8 XAS} verification---are now diagnosed, fixed, and covered by \code{test\_8}, leaving \code{v0.1.1} ready for commit/tag approval before starting \code{v0.2.0} strictly along the Compendium ladder.
+
+\end{document}

@@ -20,7 +20,7 @@
 Every milestone of `Taris` follows strict pre-1.0 Agile semantic versioning (see [ROADMAP.md](ROADMAP.md)):
 
 - **`v0.0.1`–`v0.0.5` (Paper 1 Dev Sprints):** Completed third-digit sprints leading to `v0.1.0`.
-- **`v0.1.0` (Publication 1):** Complete clean-sheet `FP64` `PHAGEN` replacement & 4-tier cross-code benchmark.
+- **`v0.1.0` (Publication 1):** Complete clean-sheet `FP64` relativistic scattering & radial-integral engine with 4-tier cross-code benchmark.
 - **`v0.2.0`–`v0.7.0` (Future Publications):** Each subsequent idea and standalone paper increments the **middle** digit (`0.x.y`), with **`v1.0.0`** held strictly until explicitly approved by the author.
 
 ## Quick Build, Test & Benchmark (`v0.1.0`)

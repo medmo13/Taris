@@ -84,6 +84,32 @@ TMatrixSolution compute_tmatrix(
     const ContinuumOptions& opt,
     int* out_err);
 
+int solve_custom_potential_continuum(
+    size_t nr,
+    const double* r_bohr,
+    double r_mt_bohr,
+    int z_cusp,
+    const double* v_re_ry,
+    const double* v_im_mag_ry,
+    double e_tot_ry,
+    double v0_re_ry,
+    double v0_im_mag_ry,
+    RelativisticMode mode,
+    int lmax,
+    int rad_l_target,
+    const double* bound_p,
+    const double* bound_q,
+    std::complex<double>* out_k_eff,
+    double* out_t_re,
+    double* out_t_im,
+    double* out_t_minus_re,
+    double* out_t_minus_im,
+    double* out_delta_re,
+    double* out_delta_im,
+    double* out_delta_minus_re,
+    double* out_delta_minus_im,
+    std::complex<double>* out_e1);
+
 }  // namespace taris::cont
 
 #endif /* TARIS_CONTINUUM_HPP */

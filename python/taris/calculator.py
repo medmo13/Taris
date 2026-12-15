@@ -205,7 +205,7 @@ class TarisResult:
 
 
 class Calculator:
-    """High-level Taris calculator mirroring PHAGEN options in clean-sheet FP64."""
+    """High-level Taris calculator for clean-sheet FP64 scattering and radial integrals."""
 
     def __init__(
         self,

@@ -358,6 +358,36 @@ def _load_lib() -> ctypes.CDLL:
     ]
     lib.taris_rad_get_energy.restype = ctypes.c_int
 
+    lib.taris_solve_custom_continuum.argtypes = [
+        ctypes.c_size_t,
+        c_dbl_p,
+        ctypes.c_double,
+        ctypes.c_int,
+        c_dbl_p,
+        c_dbl_p,
+        ctypes.c_double,
+        ctypes.c_double,
+        ctypes.c_double,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        c_dbl_p,
+        c_dbl_p,
+        c_dbl_p,
+        c_dbl_p,
+        c_dbl_p,
+        c_dbl_p,
+        c_dbl_p,
+        c_dbl_p,
+        c_dbl_p,
+        c_dbl_p,
+        c_dbl_p,
+        c_dbl_p,
+        c_dbl_p,
+        c_dbl_p,
+    ]
+    lib.taris_solve_custom_continuum.restype = ctypes.c_int
+
     return lib
 
 

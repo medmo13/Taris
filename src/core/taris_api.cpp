@@ -527,4 +527,49 @@ int taris_rad_get_energy(
     return 0;
 }
 
+int taris_solve_custom_continuum(
+    size_t nr,
+    const double* r_bohr,
+    double r_mt_bohr,
+    int z_cusp,
+    const double* v_re_ry,
+    const double* v_im_mag_ry,
+    double e_tot_ry,
+    double v0_re_ry,
+    double v0_im_mag_ry,
+    int rel_mode,
+    int lmax,
+    int rad_l_target,
+    const double* bound_p,
+    const double* bound_q,
+    double* out_k_re,
+    double* out_k_im,
+    double* out_t_re,
+    double* out_t_im,
+    double* out_t_minus_re,
+    double* out_t_minus_im,
+    double* out_delta_re,
+    double* out_delta_im,
+    double* out_delta_minus_re,
+    double* out_delta_minus_im,
+    double* out_e1_re,
+    double* out_e1_im) {
+    std::complex<double> k_eff(0.0, 0.0), e1(0.0, 0.0);
+    std::complex<double>* e1_ptr = (out_e1_re && out_e1_im) ? &e1 : nullptr;
+    const int rc = taris::cont::solve_custom_potential_continuum(
+        nr, r_bohr, r_mt_bohr, z_cusp, v_re_ry, v_im_mag_ry,
+        e_tot_ry, v0_re_ry, v0_im_mag_ry,
+        static_cast<taris::cont::RelativisticMode>(rel_mode), lmax,
+        rad_l_target, bound_p, bound_q,
+        &k_eff,
+        out_t_re, out_t_im, out_t_minus_re, out_t_minus_im,
+        out_delta_re, out_delta_im, out_delta_minus_re, out_delta_minus_im,
+        e1_ptr);
+    if (out_k_re) *out_k_re = k_eff.real();
+    if (out_k_im) *out_k_im = k_eff.imag();
+    if (out_e1_re) *out_e1_re = e1.real();
+    if (out_e1_im) *out_e1_im = e1.imag();
+    return rc;
+}
+
 }  // extern "C"

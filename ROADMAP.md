@@ -1,6 +1,6 @@
 # Taris Agile Version-to-Publication Roadmap
 
-## Phase 1: `v0.1.0` (Paper 1) — Clean-Sheet `FP64` PHAGEN Replacement
+## Phase 1: `v0.1.0` (Paper 1) — Clean-Sheet `FP64` Relativistic Scattering & Radial Engine
 
 Strict rule: zero Fortran, zero copied legacy code, strict `FP64` only. Development sprints increment the **third** digit (`v0.0.1`, `v0.0.2`, ...). Hold back all post-`v0.1.0` (`v0.2.0+`) algorithmic/SIMD/GPU/low-precision advances for their own standalone releases and papers.
 
@@ -16,8 +16,8 @@ Strict rule: zero Fortran, zero copied legacy code, strict `FP64` only. Developm
 ## Four-Tier Multi-Code Cross-Validation & Drop-In Injection Dataset
 
 1. **Tier 1 (Exact Analytical Oracles):** Spherical square well, Coulomb, Yukawa, optical-theorem unitarity (`<1e-14`), Levinson/Friedel continuity, Cooper minima.
-2. **Tier 2 (Same-Potential Solver Parity):** Inject identical $V(r)$ into `Taris`, `PHAGEN`, and `EDAC` (`Salvat::phases`).
-3. **Tier 3 (Full-Pipeline Cross-Code Matrix):** Compare $t_\ell$ and radial integrals across `PHAGEN`, `EDAC`, and `MSCD` over `Z=1..92`, `20..1500 eV`, `NR/SR/SO`, and `1s/2p/3d/4f`.
+2. **Tier 2 (Same-Potential Solver Parity):** Inject identical $V(r)$ into `Taris`, `MsSpec`, and `EDAC` (`Salvat::phases`).
+3. **Tier 3 (Full-Pipeline Cross-Code Matrix):** Compare $t_\ell$ and radial integrals across `MsSpec`, `EDAC`, and `MSCD` over `Z=1..92`, `20..1500 eV`, `NR/SR/SO`, and `1s/2p/3d/4f`.
 4. **Tier 4 (Drop-In Injection Ablation):** Feed `Taris` outputs directly into `MsSpec` (`fort.35`/`fort.55`), `EDAC` (`phases` + radial matrix elements), and `MSCD` (`ps*.txt`/`rm*.txt`) to measure downstream Pendry $R_P, R_1, R_2$ sensitivity across 1D scans and 2D stereograms.
 
 ## Subsequent Idea Publications (`v0.2.0+` — 1 Middle Version = 1 Idea = 1 Publication)

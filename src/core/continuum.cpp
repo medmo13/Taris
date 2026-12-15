@@ -49,6 +49,37 @@ cd tan_delta_to_t(cd tan_d, cd* out_delta) {
     return t;
 }
 
+/* 4-point O(h^4) cubic Lagrange interpolation of f(x) = r(x) V(x) at x = x_i + t*h, divided by r_target */
+cd interp_v_cubic(
+    const std::vector<double>& r,
+    const std::vector<cd>& v,
+    size_t i,
+    size_t n_valid,
+    double t,
+    double r_target) {
+    auto f = [&](size_t idx) -> cd { return r[idx] * v[idx]; };
+    auto cubic4 = [&](size_t base, double s) -> cd {
+        const double w0 = -(s - 1.0) * (s - 2.0) * (s - 3.0) / 6.0;
+        const double w1 = s * (s - 2.0) * (s - 3.0) * 0.5;
+        const double w2 = -s * (s - 1.0) * (s - 3.0) * 0.5;
+        const double w3 = s * (s - 1.0) * (s - 2.0) / 6.0;
+        return w0 * f(base) + w1 * f(base + 1) + w2 * f(base + 2) + w3 * f(base + 3);
+    };
+    cd rv;
+    if (i >= 1 && i + 2 < n_valid) {
+        rv = cubic4(i - 1, t + 1.0);
+    } else if (i + 3 < n_valid) {
+        rv = cubic4(i, t);
+    } else if (i >= 2 && i + 1 < n_valid) {
+        rv = cubic4(i - 2, t + 2.0);
+    } else if (i + 1 < n_valid) {
+        rv = (1.0 - t) * f(i) + t * f(i + 1);
+    } else {
+        rv = f(i);
+    }
+    return rv / r_target;
+}
+
 /* Solve complex NR Schrodinger equation on log mesh r[0..i_mt], then take a partial
  * final RK4 step from r[i_mt] to exact r_mt. Returns (log_deriv at r_mt, p_vec[0..nr-1],
  * p'(R_MT) normalized inside p_vec so P(R_MT) = p_mt).
@@ -58,6 +89,7 @@ void integrate_nr_channel(
     int z,
     double r_mt,
     size_t i_mt,
+    size_t n_valid,
     double h,
     cd e_tot_ry,
     const std::vector<double>& r,
@@ -80,7 +112,7 @@ void integrate_nr_channel(
         const double rm = std::sqrt(ra * rb);
         const cd va = v_ry[i];
         const cd vb = v_ry[i + 1];
-        const cd vm = 0.5 * (ra * va + rb * vb) / rm;
+        const cd vm = interp_v_cubic(r, v_ry, i, n_valid, 0.5, rm);
 
         auto rhs = [&](double rr, cd vv, cd u1, cd u2, cd& du1, cd& du2) {
             du1 = u2;
@@ -111,14 +143,12 @@ void integrate_nr_channel(
     const double dx_rem = std::log(r_mt / r[i_mt]);
     if (dx_rem > 1e-12 && i_mt + 1 < nr) {
         const double ra = r[i_mt];
-        const double r1 = r[i_mt + 1];
         const double rb = r_mt;
         const double rm = std::sqrt(ra * rb);
         const cd va = v_ry[i_mt];
-        const cd v1 = v_ry[i_mt + 1];
         const double frac = dx_rem / h;
-        const cd vb = (ra * va * (1.0 - frac) + r1 * v1 * frac) / rb;
-        const cd vm = 0.5 * (ra * va + rb * vb) / rm;
+        const cd vb = interp_v_cubic(r, v_ry, i_mt, n_valid, frac, rb);
+        const cd vm = interp_v_cubic(r, v_ry, i_mt, n_valid, 0.5 * frac, rm);
 
         auto rhs = [&](double rr, cd vv, cd u1, cd u2, cd& du1, cd& du2) {
             du1 = u2;
@@ -145,6 +175,7 @@ void integrate_sr_channel(
     double c_au,
     double r_mt,
     size_t i_mt,
+    size_t n_valid,
     double h,
     cd e_tot_ha,
     const std::vector<double>& r,
@@ -171,7 +202,11 @@ void integrate_sr_channel(
         phi = cd(c2_over_z * (gamma - 1.0), 0.0);
     } else {
         const cd m0 = 1.0 + (e_tot_ha - v_ha[0]) * inv_2c2;
-        phi = static_cast<double>(l) / (2.0 * r0 * m0);
+        if (l == 0) {
+            phi = r0 * (v_ha[0] - e_tot_ha) / 3.0;
+        } else {
+            phi = static_cast<double>(l) / (2.0 * r0 * m0);
+        }
     }
     out_p[0] = p;
     out_q[0] = phi / c_au; /* small component scale Q ~ Phi / c */
@@ -188,7 +223,7 @@ void integrate_sr_channel(
         const double rm = std::sqrt(ra * rb);
         const cd va = v_ha[i];
         const cd vb = v_ha[i + 1];
-        const cd vm = 0.5 * (ra * va + rb * vb) / rm;
+        const cd vm = interp_v_cubic(r, v_ha, i, n_valid, 0.5, rm);
 
         cd k1p, k1q, k2p, k2q, k3p, k3q, k4p, k4q;
         rhs(ra, va, p, phi, k1p, k1q);
@@ -219,14 +254,12 @@ void integrate_sr_channel(
     const double dx_rem = std::log(r_mt / r[i_mt]);
     if (dx_rem > 1e-12 && i_mt + 1 < nr) {
         const double ra = r[i_mt];
-        const double r1 = r[i_mt + 1];
         const double rb = r_mt;
         const double rm = std::sqrt(ra * rb);
         const cd va = v_ha[i_mt];
-        const cd v1 = v_ha[i_mt + 1];
         const double frac = dx_rem / h;
-        v_mt = (ra * va * (1.0 - frac) + r1 * v1 * frac) / rb;
-        const cd vm = 0.5 * (ra * va + rb * v_mt) / rm;
+        v_mt = interp_v_cubic(r, v_ha, i_mt, n_valid, frac, rb);
+        const cd vm = interp_v_cubic(r, v_ha, i_mt, n_valid, 0.5 * frac, rm);
 
         cd k1p, k1q, k2p, k2q, k3p, k3q, k4p, k4q;
         rhs(ra, va, p_mt, phi_mt, k1p, k1q);
@@ -250,6 +283,7 @@ void integrate_dirac_channel(
     double c_au,
     double r_mt,
     size_t i_mt,
+    size_t n_valid,
     double h,
     cd e_tot_ha,
     const std::vector<double>& r,
@@ -271,7 +305,16 @@ void integrate_dirac_channel(
     const double r0 = r[0];
 
     cd p(0.0, 0.0), q(0.0, 0.0);
-    if (kappa < 0) {
+    if (z == 0) {
+        const cd emv0 = e_tot_ha - v_ha[0];
+        if (kappa < 0) {
+            p = cd(1.0, 0.0);
+            q = -r0 * (emv0 * inv_c) / (2.0 * std::abs(kap) + 1.0);
+        } else {
+            q = cd(1.0, 0.0);
+            p = r0 * (two_c + emv0 * inv_c) / (2.0 * kap + 1.0);
+        }
+    } else if (kappa < 0) {
         p = cd(1.0, 0.0);
         q = -(cd(zeta, 0.0) + r0 * e_tot_ha * inv_c) / (gamma - kap);
     } else {
@@ -293,7 +336,7 @@ void integrate_dirac_channel(
         const double rm = std::sqrt(ra * rb);
         const cd va = v_ha[i];
         const cd vb = v_ha[i + 1];
-        const cd vm = 0.5 * (ra * va + rb * vb) / rm;
+        const cd vm = interp_v_cubic(r, v_ha, i, n_valid, 0.5, rm);
 
         cd k1p, k1q, k2p, k2q, k3p, k3q, k4p, k4q;
         rhs(ra, va, p, q, k1p, k1q);
@@ -323,14 +366,12 @@ void integrate_dirac_channel(
     const double dx_rem = std::log(r_mt / r[i_mt]);
     if (dx_rem > 1e-12 && i_mt + 1 < nr) {
         const double ra = r[i_mt];
-        const double r1 = r[i_mt + 1];
         const double rb = r_mt;
         const double rm = std::sqrt(ra * rb);
         const cd va = v_ha[i_mt];
-        const cd v1 = v_ha[i_mt + 1];
         const double frac = dx_rem / h;
-        const cd vb = (ra * va * (1.0 - frac) + r1 * v1 * frac) / rb;
-        const cd vm = 0.5 * (ra * va + rb * vb) / rm;
+        const cd vb = interp_v_cubic(r, v_ha, i_mt, n_valid, frac, rb);
+        const cd vm = interp_v_cubic(r, v_ha, i_mt, n_valid, 0.5 * frac, rm);
 
         cd k1p, k1q, k2p, k2q, k3p, k3q, k4p, k4q;
         rhs(ra, va, p_mt, q_mt, k1p, k1q);
@@ -451,7 +492,7 @@ PrototypeEnergyScattering solve_prototype_continuum(
 
         if (opt.mode == RelativisticMode::NR) {
             cd log_d, p_mt;
-            integrate_nr_channel(l, proto.z, proto.r_mt_bohr, i_mt, h, e_tot_ry, proto.r, v_ry,
+            integrate_nr_channel(l, proto.z, proto.r_mt_bohr, i_mt, i_eval_max, h, e_tot_ry, proto.r, v_ry,
                                  &log_d, ch.p_plus, &p_mt);
             const cd tan_d = matching_tan_delta(k_eff, log_d, j_l, y_l, dj_l, dy_l);
             ch.t = tan_delta_to_t(tan_d, &ch.delta);
@@ -466,7 +507,7 @@ PrototypeEnergyScattering solve_prototype_continuum(
             ch.q_minus = ch.q_plus;
         } else if (opt.mode == RelativisticMode::SR) {
             cd log_d, p_mt;
-            integrate_sr_channel(l, proto.z, c_au, proto.r_mt_bohr, i_mt, h, e_tot_ha, proto.r, v_ha,
+            integrate_sr_channel(l, proto.z, c_au, proto.r_mt_bohr, i_mt, i_eval_max, h, e_tot_ha, proto.r, v_ha,
                                  &log_d, ch.p_plus, ch.q_plus, &p_mt);
             const cd tan_d = matching_tan_delta(k_eff, log_d, j_l, y_l, dj_l, dy_l);
             ch.t = tan_delta_to_t(tan_d, &ch.delta);
@@ -484,7 +525,7 @@ PrototypeEnergyScattering solve_prototype_continuum(
         } else {
             /* SO Dirac: kappa = -l - 1 (j = l + 1/2) and kappa = +l (j = l - 1/2 for l >= 1) */
             cd log_dp, p_mtp;
-            integrate_dirac_channel(-(l + 1), proto.z, c_au, proto.r_mt_bohr, i_mt, h, e_tot_ha,
+            integrate_dirac_channel(-(l + 1), proto.z, c_au, proto.r_mt_bohr, i_mt, i_eval_max, h, e_tot_ha,
                                     proto.r, v_ha, v0_ha, &log_dp, ch.p_plus, ch.q_plus, &p_mtp);
             const cd tan_dp = matching_tan_delta(k_eff, log_dp, j_l, y_l, dj_l, dy_l);
             ch.t = tan_delta_to_t(tan_dp, &ch.delta);
@@ -497,7 +538,7 @@ PrototypeEnergyScattering solve_prototype_continuum(
 
             if (l >= 1) {
                 cd log_dm, p_mtm;
-                integrate_dirac_channel(l, proto.z, c_au, proto.r_mt_bohr, i_mt, h, e_tot_ha,
+                integrate_dirac_channel(l, proto.z, c_au, proto.r_mt_bohr, i_mt, i_eval_max, h, e_tot_ha,
                                         proto.r, v_ha, v0_ha, &log_dm, ch.p_minus, ch.q_minus, &p_mtm);
                 const cd tan_dm = matching_tan_delta(k_eff, log_dm, j_l, y_l, dj_l, dy_l);
                 ch.t_minus = tan_delta_to_t(tan_dm, &ch.delta_minus);
@@ -580,6 +621,192 @@ TMatrixSolution compute_tmatrix(
     sol.max_l_global = global_l;
     if (out_err) *out_err = 0;
     return sol;
+}
+
+namespace {
+
+cd gregory_loggrid_dipole(
+    const double* bound_p,
+    const double* bound_q,
+    const std::vector<cd>& cont_p,
+    const std::vector<cd>& cont_q,
+    const std::vector<double>& r,
+    size_t i_mt,
+    double h,
+    bool include_q) {
+    const size_t n = i_mt + 1;
+    std::vector<cd> g(n);
+    for (size_t k = 0; k < n; ++k) {
+        const double rk = r[k];
+        cd val = bound_p[k] * cont_p[k];
+        if (include_q && bound_q && k < cont_q.size()) {
+            val += bound_q[k] * cont_q[k];
+        }
+        g[k] = val * (rk * rk);
+    }
+    if (n < 2) return cd(0.0, 0.0);
+    if (n < 8) {
+        cd s = 0.5 * (g.front() + g.back());
+        for (size_t i = 1; i + 1 < n; ++i) s += g[i];
+        return s * h;
+    }
+    cd sum(0.0, 0.0);
+    sum += (9.0 / 24.0) * (g[0] + g[n - 1]);
+    sum += (28.0 / 24.0) * (g[1] + g[n - 2]);
+    sum += (23.0 / 24.0) * (g[2] + g[n - 3]);
+    for (size_t i = 3; i + 3 < n; ++i) {
+        sum += g[i];
+    }
+    return sum * h;
+}
+
+}  // namespace
+
+int solve_custom_potential_continuum(
+    size_t nr,
+    const double* r_bohr,
+    double r_mt_bohr,
+    int z_cusp,
+    const double* v_re_ry,
+    const double* v_im_mag_ry,
+    double e_tot_ry_val,
+    double v0_re_ry_val,
+    double v0_im_mag_ry_val,
+    RelativisticMode mode,
+    int lmax,
+    int rad_l_target,
+    const double* bound_p,
+    const double* bound_q,
+    cd* out_k_eff,
+    double* out_t_re,
+    double* out_t_im,
+    double* out_t_minus_re,
+    double* out_t_minus_im,
+    double* out_delta_re,
+    double* out_delta_im,
+    double* out_delta_minus_re,
+    double* out_delta_minus_im,
+    cd* out_e1) {
+    if (nr < 8 || !r_bohr || !v_re_ry || r_bohr[0] <= 0.0 ||
+        r_mt_bohr <= r_bohr[0] || lmax < 0 || lmax > 64) {
+        return 1;
+    }
+
+    std::vector<double> r(r_bohr, r_bohr + nr);
+    std::vector<cd> v_ry(nr), v_ha(nr);
+    for (size_t i = 0; i < nr; ++i) {
+        const double vim = v_im_mag_ry ? -std::abs(v_im_mag_ry[i]) : 0.0;
+        v_ry[i] = cd(v_re_ry[i], vim);
+        v_ha[i] = 0.5 * v_ry[i];
+    }
+
+    size_t i_mt = 0;
+    while (i_mt + 1 < nr && r[i_mt + 1] <= r_mt_bohr) {
+        ++i_mt;
+    }
+    const double h = std::log(r.back() / r.front()) / static_cast<double>(nr - 1);
+
+    const cd v0_ry(v0_re_ry_val, -std::abs(v0_im_mag_ry_val));
+    const cd v0_ha = 0.5 * v0_ry;
+    const cd e_tot_ry(e_tot_ry_val, 0.0);
+    const cd e_tot_ha = 0.5 * e_tot_ry;
+    const cd de_ry = e_tot_ry - v0_ry;
+
+    const double c_au = TARIS_SPEED_OF_LIGHT_AU;
+    cd k2 = de_ry;
+    if (mode != RelativisticMode::NR) {
+        const cd de_ha = 0.5 * de_ry;
+        k2 = de_ry * (1.0 + de_ha / (2.0 * c_au * c_au));
+    }
+    cd k_eff = std::sqrt(k2);
+    if (k_eff.imag() < 0.0) k_eff = -k_eff;
+    if (std::abs(k_eff) < 1e-8) k_eff = cd(1e-8, 0.0);
+    if (out_k_eff) *out_k_eff = k_eff;
+
+    const cd z_mt = k_eff * r_mt_bohr;
+    std::vector<double> jr(lmax + 1), ji(lmax + 1), yr(lmax + 1), yi(lmax + 1);
+    std::vector<double> djr(lmax + 1), dji(lmax + 1), dyr(lmax + 1), dyi(lmax + 1);
+    if (detail::complex_bessel_jy_impl(
+            z_mt.real(), z_mt.imag(), lmax,
+            jr.data(), ji.data(), yr.data(), yi.data(),
+            djr.data(), dji.data(), dyr.data(), dyi.data()) != 0) {
+        return 2;
+    }
+
+    const cd i_unit(0.0, 1.0);
+    if (out_e1) *out_e1 = cd(0.0, 0.0);
+
+    for (int l = 0; l <= lmax; ++l) {
+        const cd j_l(jr[l], ji[l]);
+        const cd y_l(yr[l], yi[l]);
+        const cd dj_l(djr[l], dji[l]);
+        const cd dy_l(dyr[l], dyi[l]);
+        const cd h_plus = j_l + i_unit * y_l;
+
+        cd t(0.0, 0.0), tm(0.0, 0.0), del(0.0, 0.0), delm(0.0, 0.0);
+        std::vector<cd> p_plus, q_plus, p_minus, q_minus;
+
+        if (mode == RelativisticMode::NR) {
+            cd log_d, p_mt;
+            integrate_nr_channel(l, z_cusp, r_mt_bohr, i_mt, nr, h, e_tot_ry, r, v_ry,
+                                 &log_d, p_plus, &p_mt);
+            const cd tan_d = matching_tan_delta(k_eff, log_d, j_l, y_l, dj_l, dy_l);
+            t = tan_delta_to_t(tan_d, &del);
+            tm = t;
+            delm = del;
+            const cd ext_mt = r_mt_bohr * (j_l + i_unit * t * h_plus);
+            const cd norm = (std::abs(p_mt) > 1e-300) ? (ext_mt / p_mt) : cd(1.0, 0.0);
+            for (size_t k = 0; k <= i_mt; ++k) p_plus[k] *= norm;
+        } else if (mode == RelativisticMode::SR) {
+            cd log_d, p_mt;
+            integrate_sr_channel(l, z_cusp, c_au, r_mt_bohr, i_mt, nr, h, e_tot_ha, r, v_ha,
+                                 &log_d, p_plus, q_plus, &p_mt);
+            const cd tan_d = matching_tan_delta(k_eff, log_d, j_l, y_l, dj_l, dy_l);
+            t = tan_delta_to_t(tan_d, &del);
+            tm = t;
+            delm = del;
+            const cd ext_mt = r_mt_bohr * (j_l + i_unit * t * h_plus);
+            const cd norm = (std::abs(p_mt) > 1e-300) ? (ext_mt / p_mt) : cd(1.0, 0.0);
+            for (size_t k = 0; k <= i_mt; ++k) {
+                p_plus[k] *= norm;
+                q_plus[k] *= norm;
+            }
+        } else {
+            cd log_dp, p_mtp;
+            integrate_dirac_channel(-(l + 1), z_cusp, c_au, r_mt_bohr, i_mt, nr, h, e_tot_ha,
+                                    r, v_ha, v0_ha, &log_dp, p_plus, q_plus, &p_mtp);
+            const cd tan_dp = matching_tan_delta(k_eff, log_dp, j_l, y_l, dj_l, dy_l);
+            t = tan_delta_to_t(tan_dp, &del);
+            const cd ext_p = r_mt_bohr * (j_l + i_unit * t * h_plus);
+            const cd norm_p = (std::abs(p_mtp) > 1e-300) ? (ext_p / p_mtp) : cd(1.0, 0.0);
+            for (size_t k = 0; k <= i_mt; ++k) {
+                p_plus[k] *= norm_p;
+                q_plus[k] *= norm_p;
+            }
+            if (l >= 1) {
+                cd log_dm, p_mtm;
+                integrate_dirac_channel(l, z_cusp, c_au, r_mt_bohr, i_mt, nr, h, e_tot_ha,
+                                        r, v_ha, v0_ha, &log_dm, p_minus, q_minus, &p_mtm);
+                const cd tan_dm = matching_tan_delta(k_eff, log_dm, j_l, y_l, dj_l, dy_l);
+                tm = tan_delta_to_t(tan_dm, &delm);
+            }
+        }
+
+        if (out_t_re) out_t_re[l] = t.real();
+        if (out_t_im) out_t_im[l] = t.imag();
+        if (out_t_minus_re) out_t_minus_re[l] = tm.real();
+        if (out_t_minus_im) out_t_minus_im[l] = tm.imag();
+        if (out_delta_re) out_delta_re[l] = del.real();
+        if (out_delta_im) out_delta_im[l] = del.imag();
+        if (out_delta_minus_re) out_delta_minus_re[l] = delm.real();
+        if (out_delta_minus_im) out_delta_minus_im[l] = delm.imag();
+
+        if (out_e1 && bound_p && l == rad_l_target) {
+            *out_e1 = gregory_loggrid_dipole(
+                bound_p, bound_q, p_plus, q_plus, r, i_mt, h, mode != RelativisticMode::NR);
+        }
+    }
+    return 0;
 }
 
 }  // namespace taris::cont

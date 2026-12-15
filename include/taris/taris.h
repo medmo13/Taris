@@ -355,6 +355,42 @@ int taris_rad_get_energy(
     double* out_e2_re,
     double* out_e2_im);
 
+/**
+ * Solve Taris's production NR / SR / SO continuum radial equations on an arbitrary
+ * logarithmic radial grid r_bohr[0..nr-1] with custom complex potential
+ * V(r) = v_re_ry[i] - i * v_im_mag_ry[i] (Ry), matching at exact r_mt_bohr
+ * against v0_re_ry - i * v0_im_mag_ry at total energy e_tot_ry (Ry).
+ * Optionally, when bound_p != NULL and 0 <= rad_l_target <= lmax, also returns
+ * the E1 dipole radial integral using Taris's 4th-order log-grid Gregory quadrature.
+ */
+int taris_solve_custom_continuum(
+    size_t nr,
+    const double* r_bohr,
+    double r_mt_bohr,
+    int z_cusp,
+    const double* v_re_ry,
+    const double* v_im_mag_ry,
+    double e_tot_ry,
+    double v0_re_ry,
+    double v0_im_mag_ry,
+    int rel_mode,
+    int lmax,
+    int rad_l_target,
+    const double* bound_p,
+    const double* bound_q,
+    double* out_k_re,
+    double* out_k_im,
+    double* out_t_re,
+    double* out_t_im,
+    double* out_t_minus_re,
+    double* out_t_minus_im,
+    double* out_delta_re,
+    double* out_delta_im,
+    double* out_delta_minus_re,
+    double* out_delta_minus_im,
+    double* out_e1_re,
+    double* out_e1_im);
+
 #ifdef __cplusplus
 }
 #endif
