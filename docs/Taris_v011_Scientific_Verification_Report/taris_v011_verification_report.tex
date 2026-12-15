@@ -15,6 +15,7 @@
 \newcommand{\MsSpec}{\textsc{MsSpec}}
 \newcommand{\EDAC}{\textsc{EDAC}}
 \newcommand{\MSCD}{\textsc{MSCD}}
+\newcommand{\FEFF}{\textsc{FEFF}}
 \newcommand{\dd}{\mathrm{d}}
 \newcommand{\ii}{\mathrm{i}}
 \newcommand{\lmax}{\ell_{\max}}
@@ -193,13 +194,46 @@ Why does \Taris{} agree almost identically with \EDAC{} (\code{M1B} $R_P=\MOneBS
 
   \item \textbf{Resolved \code{fort.55} Principal-Branch Convention in $2p \to s$ Radial Integrals (\code{M5} and \code{M3}):} Auditing \code{phagen\_scf.f} directly resolved why raw \Taris{} outputs initially showed a sign inversion on $R_{2p\to s}$ at \code{M5} (\code{Si 2p @ 100 eV}) and \code{M3} (\code{Cu 2p @ 1200 eV}):
   \begin{itemize}
-    \item \MsSpec{} computes squared elements $\code{dmxx}(i) \propto \langle u_k | r | u_{n_0\ell_0}\rangle^2$ and writes \code{fort.55} via \code{sqrt(dmxx * xe / pi / l\_f)}, which \emph{always enforces the principal square-root branch ($\mathrm{Re} \ge 0$)} across resonances. Updating \code{python/taris/io/msspec.py:write\_tmatrix\_rad} to fold exported complex matrix elements onto $\mathrm{Re} \ge 0$ aligned both channels cleanly (`M5`: $\MFiveRadNatS$ vs.\ $\MFiveRadTarS$, and $\MFiveRadNatD$ vs.\ $\MFiveRadTarD$; `M3`: $\MThreeRadNatS$ vs.\ $\MThreeRadTarS$), while leaving \Taris{}'s internal signed \code{radial.e1} and \EDAC{} untouched.
+    \item \MsSpec{} computes squared elements $\code{dmxx}(i) \propto \langle u_k | r | u_{n_0\ell_0}\rangle^2$ and writes \code{fort.55} via \code{sqrt(dmxx * xe / pi / l\_f)}, which \emph{always enforces the principal square-root branch ($\mathrm{Re} \ge 0$)} across resonances. Updating \code{python/taris/io/msspec.py:write\_tmatrix\_rad} to fold exported complex matrix elements onto $\mathrm{Re} \ge 0$ aligned both channels cleanly (\code{M5}: $\MFiveRadNatS$ vs.\ $\MFiveRadTarS$, and $\MFiveRadNatD$ vs.\ $\MFiveRadTarD$; \code{M3}: $\MThreeRadNatS$ vs.\ $\MThreeRadTarS$), while leaving \Taris{}'s internal signed \code{radial.e1} and \EDAC{} untouched.
     \item \emph{Truth-Value Outcome:} Applying the exact principal branch improved \code{M3} (\code{Cu 2p @ 1200 eV}) from $R_P(I)=0.0480$ ($R_P(\chi)=0.0242$) down to $R_P(I)=\MThreeRP$ ($R_P(\chi)=\MThreeRPChi$, $r=\MThreePear$). Crucially, on \code{M5} (\code{Si 2p @ 100 eV}), fixing the branch unmasked an \emph{accidental error cancellation}: keeping \MsSpec{}'s native \code{tmatrix.rad} with \Taris{}'s $t_\ell$ alone yields $R_P(I)=0.3232$, whereas adding \Taris{}'s principal-branch \code{tmatrix.rad} \emph{improves} agreement to $R_P(I)=\MFiveRP$ ($R_P(\chi)=\MFiveRPChi$, $r=\MFivePear$). The remaining $R_P$ on diamond-lattice \code{Si(001)} at $100\,\mathrm{eV}$ therefore comes solely from open-lattice muffin-tin radius / $\Vzero$ differences in $t_0, t_2$, not the radial dipole sign.
   \end{itemize}
 
   \item \textbf{Background Shape vs.\ Diffraction Fine Structure \& Apples-to-Apples \code{M8 XAS} Normalization (\code{M7A}, \code{M2}, \code{M8}):}
   On heavy \code{W 4f} (\code{M7A}), raw $I(\theta)$ gives $R_P(I) = \MSevenARP$, yet normalized $\chi(\theta)$ drops by more than half to $R_P(\chi) = \MSevenARPChi$ ($r = \MSevenAPear$), showing that peak positions and diffraction modulations match well while low-frequency background tilt differs between \Taris{} and \MsSpec{} scalar-relativistic $V(r)$. Similarly, in \code{M2} (\code{Cu(111) 3p} ARPEFS), \code{MSCD + Taris Phases} tracks native \code{MSCD} closely ($R_P(\chi) = \MTwoPsNatRPChi$, $r = \MTwoPsNatPearChi$), while full radial substitution degrades $I(k)$ slope ($R_P(I) = \MTwoFullNatRPI$) because \MSCD{} computes atomic background spline $I_0(k)$ from the unnormalized radial matrix elements. Against experiment (\code{excupk01.txt}), native \code{MSCD} ($R_P = \MTwoNatExpRP$) and \code{MSCD + Taris} ($R_P = \MTwoPsExpRP\text{--}\MTwoFullExpRP$) sit in the expected muffin-tin accuracy floor ($R_P \sim 0.45\text{--}0.51$) without full-potential / structural relaxation fitting. Finally, the initial apparent discrepancy in \code{M8 XAS} (\code{Cu 2p -> d} at $100\,\mathrm{eV}$: raw \MEightXasTarDRaw{} vs.\ \MsSpec{} \MEightXasMsD) proved to be a unit-comparison artifact: comparing both codes in uniform \code{fort.55} units ($\mathrm{conj}((R/t_\ell)\sqrt{k/\pi})$) yields \MEightXasTarD{} vs.\ \MEightXasMsD{} for $2p \to d$ and \MEightXasTarS{} vs.\ \MEightXasMsS{} for $2p \to s$.
 \end{enumerate}
+
+\subsection{Positioning \Taris{} Against \FEFF{}, \MSCD{}, \MsSpec{}, and \EDAC{}}
+\label{sec:code_comparison}
+
+To contextualize \Taris{}~(\code{v0.1.1}) against established $t$-matrix and radial-amplitude generators—including local \code{Feff6ldist} (\code{feff6L.f}), modern \FEFF{}8--10 extensions, \MSCD{} (\code{poten}/\code{phase}/\code{radma}), \MsSpec{} (\code{PHAGEN}), and \EDAC{} (\code{Mufpot}+\code{Salvat::phases})—Table~\ref{tab:code_matrix} summarizes their physical models, numerical solvers, and architectural trade-offs.
+
+\begin{table}[!htb]
+  \centering
+  \caption{Methodological, physical, and numerical comparison across \MSCD{}, \MsSpec{} (\code{PHAGEN}), \EDAC{}, \FEFF{} (\code{feff6L.f} and \FEFF{}8--10), and \Taris{}~(\code{v0.1.1}).}
+  \label{tab:code_matrix}
+  \footnotesize
+  \setlength{\tabcolsep}{3.5pt}
+  \resizebox{\textwidth}{!}{%
+  \begin{tabular}{llllll}
+    \toprule
+    Criterion & \MSCD{} (1997) & \MsSpec{} (\code{PHAGEN}) & \EDAC{} (\code{Mufpot}/\code{Salvat}) & \FEFF{}6L (\code{feff6L.f}) / \FEFF{}8--10 & \textbf{\Taris{} (\code{v0.1.1})} \\
+    \midrule
+    Atomic SCF & Static ~11 tables (\code{poten/*.txt}) & Herman--Skillman / DS F77 & Salvat \code{RADIAL} Dirac--Slater & Relativistic Dirac (\code{atom}) & Built-in Dirac--Fock--Slater ($Z=1\dots 103$) \\
+    Cluster Partition & Pre-tabulated muffin-tin & Non-SCF Mattheiss ($\Rmt$) & Non-SCF Mattheiss ($\Rmt$) & \code{ovrlp} (6L) / Green's-fn SCF (8--10) & Non-SCF Mattheiss--L\"owdin + prototypes \\
+    Core-Hole Screen & Fixed per table & Neutral / Slater / $Z+1$ & Neutral / $Z+1$ & $Z+1$ (6L) / RPA + BSE (8--10) & Neutral / Slater half-hole / $Z+1$ \\
+    Self-Energy $\Sigma$ & Real phase shifts only & Complex HL, DH, $X\alpha$ & Complex HL, DH & \code{rhl}/\code{imhl} (6L) / MPSE (9--10) & 5 modes via exact 8/16-pt Gauss--Legendre \\
+    Continuum ODE & Static \code{phase/*.txt} & 2nd-order Numerov ($\nabla^2 V$) & Piecewise power-series Dirac & Coupled radial Dirac (\code{phase}) & $O(h^4)$ cubic-Lagrange RK4 (\code{NR}/\code{SR}/\code{SO}) \\
+    Radial Amplitudes & Static \code{radma/*.txt} (E1) & Complex E1+E2 (\code{fort.55}, $\mathrm{Re}\ge 0$) & Complex E1 (\code{rmat}), no E2 & Relativistic E1+E2 (\code{xsect}/\code{feff}) & 4th-order Gregory complex E1+E2 in RAM \\
+    API \& Verification & File-driven C++ tables & F77 common blocks, disk I/O & Monolithic 15k-line C++ binary & Monolithic F77 (\code{phase.bin}) & C23/Python ABI + 6 Tier~0 analytical/MMS \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
+
+\noindent\textbf{Where \Taris{}~(\code{v0.1.1}) Already Surpasses Existing Generators:} Compared with \MSCD{}, which ships static 1997 real phase tables for roughly a dozen elements with no spin--orbit or E2 channels, \Taris{} computes complex, relativistic ($t_\ell$, $t_\kappa$) and E1+E2 amplitudes across $Z=1\dots 103$ on the fly. Against \MsSpec{} (\code{PHAGEN}), \Taris{} removes Fortran common blocks, forced \code{fort.35}/\code{fort.55} disk I/O, resampled 441-point grids, and second-order Wood--Boring $\nabla^2 V$ derivatives, replacing them with $O(h^4)$ coupled Dirac/SR/NR integration verified by Tier~0 MMS and exact analytical solutions while preserving full signed dipole phases natively (applying the $\mathrm{Re}\ge 0$ principal branch only inside \code{export\_msspec}). Against \EDAC{}'s built-in phase generator and local \code{Feff6ldist} (\code{feff6L.f}: \code{atom}/\code{ovrlp}/\code{rhl}/\code{imhl}/\code{phase}), \Taris{} achieves comparable single-site physics while adding E2 quadrupole amplitudes, five selectable XC modes, reusable C23/Python memory views, and a permanent analytical/MMS verification gate.
+
+\noindent\textbf{Where \FEFF{}8--10 Still Leads Today:} Modern \FEFF{}8--10 branches remain ahead of non-SCF \Taris{}~\code{v0.1.1} in two low-energy physical regimes ($<50\,\mathrm{eV}$): real-space Green's-function cluster SCF (iterating inter-atomic charge transfer and Fermi-level equilibration in strongly ionic oxides such as \code{MgO}) and RPA/Many-Pole Self-Energy (\code{MPSE}) dielectric-loss damping near absorption edges (where Fig.~\ref{fig:m9}(c) shows single-pole HL diverging below $\sim 50\,\mathrm{eV}$ from \code{TPP-2M}).
+
+\noindent\textbf{How \Taris{}'s Compendium Trajectory Overtakes \FEFF{}:} Rather than rebuilding \FEFF{}'s spherical-muffin-tin SCF loop inside legacy file-bound Fortran, \Taris{}~\code{v0.7.0} (\code{taris\_ideas\_compendium.pdf}) bypasses the spherical muffin-tin approximation directly by ingesting volumetric 3D self-consistent DFT potentials and charge densities (\code{CHGCAR}/\code{LOCPOT}/\code{.cube}) to emit full-potential $t_{LL'}$, bounded Siegel contractions $S$, and structural derivatives $\partial t / \partial \vect{R}_i$, built atop the \code{v0.2.0}--\code{v0.6.0} Chebyshev self-energy, core-jumping, spectral $R$-matrix, Morton FMM, \code{AVX2} assembly, and \code{FP64}--\code{FP16} Tensor-Core stack.
 
 \section{Self-Energy Models, IMFP \& Disordered Scaling (\code{M9})}
 \label{sec:m9}
