@@ -2,6 +2,7 @@
 #include "taris/atomic.hpp"
 #include "taris/continuum.hpp"
 #include "taris/muffintin.hpp"
+#include "taris/radial_integrals.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -18,6 +19,10 @@ struct taris_mt_s {
 
 struct taris_tmat_s {
     taris::cont::TMatrixSolution sol;
+};
+
+struct taris_rad_s {
+    taris::rad::RadialIntegralsSolution sol;
 };
 
 namespace taris::detail {
@@ -39,7 +44,7 @@ const char* taris_version_string(void) {
 #ifdef TARIS_VERSION_STRING
     return TARIS_VERSION_STRING;
 #else
-    return "0.0.4";
+    return "0.0.5";
 #endif
 }
 
@@ -460,6 +465,64 @@ int taris_tmat_get_entry(
         if (out_t_minus_im) out_t_minus_im[l] = ch.t_minus.imag();
         if (out_delta_re) out_delta_re[l] = ch.delta.real();
         if (out_delta_im) out_delta_im[l] = ch.delta.imag();
+    }
+    return 0;
+}
+
+taris_rad_t* taris_compute_radial_integrals(
+    const taris_mt_t* mt,
+    const taris_tmat_t* tm,
+    int absorber_proto_idx,
+    const char* core_hole_label,
+    int spectroscopy,
+    int* out_err) {
+    if (!mt || !tm) {
+        if (out_err) *out_err = 1;
+        return nullptr;
+    }
+    int err = 0;
+    auto sol = taris::rad::compute_radial_integrals(
+        mt->model, tm->sol, absorber_proto_idx, core_hole_label,
+        static_cast<taris::rad::SpectroscopyType>(spectroscopy), &err);
+    if (out_err) *out_err = err;
+    if (err != 0) return nullptr;
+    auto* handle = new (std::nothrow) taris_rad_t{std::move(sol)};
+    if (!handle && out_err) *out_err = -1;
+    return handle;
+}
+
+void taris_free_radial_integrals(taris_rad_t* rad) {
+    delete rad;
+}
+
+int taris_rad_n_energies(const taris_rad_t* rad) { return rad ? rad->sol.n_energies : 0; }
+int taris_rad_n0(const taris_rad_t* rad) { return rad ? rad->sol.core_hole.n : 0; }
+int taris_rad_l0(const taris_rad_t* rad) { return rad ? rad->sol.core_hole.l : 0; }
+
+int taris_rad_get_energy(
+    const taris_rad_t* rad,
+    int energy_idx,
+    int so_branch,
+    double* out_e1_re,
+    double* out_e1_im,
+    double* out_e2_re,
+    double* out_e2_im) {
+    if (!rad || energy_idx < 0 || energy_idx >= rad->sol.n_energies) return 1;
+    const auto& em = rad->sol.entries[static_cast<size_t>(energy_idx)];
+    const bool use_so = (so_branch != 0);
+    if (out_e1_re && out_e1_im) {
+        const auto d0 = use_so ? em.e1_minus_so : em.e1_minus;
+        const auto d1 = use_so ? em.e1_plus_so  : em.e1_plus;
+        out_e1_re[0] = d0.real(); out_e1_im[0] = d0.imag();
+        out_e1_re[1] = d1.real(); out_e1_im[1] = d1.imag();
+    }
+    if (out_e2_re && out_e2_im) {
+        const auto q0 = use_so ? em.e2_m2_so : em.e2_m2;
+        const auto q1 = use_so ? em.e2_0_so  : em.e2_0;
+        const auto q2 = use_so ? em.e2_p2_so : em.e2_p2;
+        out_e2_re[0] = q0.real(); out_e2_im[0] = q0.imag();
+        out_e2_re[1] = q1.real(); out_e2_im[1] = q1.imag();
+        out_e2_re[2] = q2.real(); out_e2_im[2] = q2.imag();
     }
     return 0;
 }

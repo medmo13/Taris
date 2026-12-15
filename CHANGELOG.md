@@ -2,6 +2,14 @@
 
 All notable changes to `Taris` are documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and Semantic Versioning.
 
+## [0.0.5] - 2026-12-15
+
+### Added
+- Clean-sheet `FP64` electric dipole (`E1`: $l_0 \to l_0 \pm 1$) and electric quadrupole (`E2`: $l_0 \to l_0 \pm 2, l_0$) radial matrix elements for $1s\dots 4f$ core shells across `NR`, `SR`, and `SO` Dirac modes using 4th-order logarithmic Gregory quadrature (`O(h^4)`).
+- Full spectroscopy support (`PED`, `XAS`, `LEED`, `AED`, `EIG`) and high-level `taris.Calculator` / `TarisResult` Python API.
+- Universal drop-in exporters (`export_msspec` writing `fort.35`/`tmatrix.tl`, `fort.55`/`tmatrix.rad`, and `cluster.clu`; `export_edac` writing `phases_proto_*`; `export_mscd` writing `datakind 711` and `721`).
+- Verified dipole/quadrupole selection rules across `MgO O 1s`, `Si 2p`, `Cu 2p/3p`, `Ag 3d`, `W 4f SO`, `Cu XAS`, `Cu LEED`, and round-trip IO across all three external codes.
+
 ## [0.0.4] - 2026-12-15
 
 ### Added

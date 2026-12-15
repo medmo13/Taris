@@ -324,6 +324,40 @@ def _load_lib() -> ctypes.CDLL:
     ]
     lib.taris_tmat_get_entry.restype = ctypes.c_int
 
+    # v0.0.5 Radial E1 / E2 Integrals bindings
+    lib.taris_compute_radial_integrals.argtypes = [
+        c_void_p,
+        c_void_p,
+        ctypes.c_int,
+        ctypes.c_char_p,
+        ctypes.c_int,
+        c_int_p,
+    ]
+    lib.taris_compute_radial_integrals.restype = c_void_p
+
+    lib.taris_free_radial_integrals.argtypes = [c_void_p]
+    lib.taris_free_radial_integrals.restype = None
+
+    lib.taris_rad_n_energies.argtypes = [c_void_p]
+    lib.taris_rad_n_energies.restype = ctypes.c_int
+
+    lib.taris_rad_n0.argtypes = [c_void_p]
+    lib.taris_rad_n0.restype = ctypes.c_int
+
+    lib.taris_rad_l0.argtypes = [c_void_p]
+    lib.taris_rad_l0.restype = ctypes.c_int
+
+    lib.taris_rad_get_energy.argtypes = [
+        c_void_p,
+        ctypes.c_int,
+        ctypes.c_int,
+        c_dbl_p,
+        c_dbl_p,
+        c_dbl_p,
+        c_dbl_p,
+    ]
+    lib.taris_rad_get_energy.restype = ctypes.c_int
+
     return lib
 
 

@@ -44,9 +44,15 @@ from .continuum import (
     complex_spherical_bessel_jy,
     compute_tmatrix,
 )
+from .radial import (
+    RadialIntegralsResult,
+    SpectroscopyType,
+    compute_radial_integrals,
+)
+from .calculator import Calculator, TarisResult
 from . import io
 
-__version__ = "0.0.4"
+__version__ = "0.0.5"
 
 __all__ = [
     "__version__",
@@ -84,5 +90,10 @@ __all__ = [
     "TMatrixResult",
     "complex_spherical_bessel_jy",
     "compute_tmatrix",
+    "SpectroscopyType",
+    "RadialIntegralsResult",
+    "compute_radial_integrals",
+    "Calculator",
+    "TarisResult",
     "io",
 ]

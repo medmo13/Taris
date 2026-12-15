@@ -314,6 +314,47 @@ int taris_tmat_get_entry(
     double* out_delta_re,
     double* out_delta_im);
 
+/* =========================================================================
+ * Radial E1 / E2 Transition Matrix Elements (v0.0.5)
+ * ========================================================================= */
+
+typedef struct taris_rad_s taris_rad_t;
+
+enum taris_spectroscopy_e {
+    TARIS_SPEC_PED = 0,
+    TARIS_SPEC_XAS = 1,
+    TARIS_SPEC_LEED = 2,
+    TARIS_SPEC_AED = 3,
+    TARIS_SPEC_EIG = 4
+};
+
+taris_rad_t* taris_compute_radial_integrals(
+    const taris_mt_t* mt,
+    const taris_tmat_t* tm,
+    int absorber_proto_idx,
+    const char* core_hole_label,
+    int spectroscopy,
+    int* out_err);
+
+void taris_free_radial_integrals(taris_rad_t* rad);
+
+int taris_rad_n_energies(const taris_rad_t* rad);
+int taris_rad_n0(const taris_rad_t* rad);
+int taris_rad_l0(const taris_rad_t* rad);
+
+/* Retrieve E1 (minus, plus) and E2 (m2, 0, p2) canonical complex radial integrals
+ * at energy `energy_idx` (array length `n_energies` when queried individually, or bulk arrays).
+ * Each output pointer receives `n_energies` values if bulk getter is used, OR scalar at `energy_idx`.
+ */
+int taris_rad_get_energy(
+    const taris_rad_t* rad,
+    int energy_idx,
+    int so_branch,
+    double* out_e1_re,
+    double* out_e1_im,
+    double* out_e2_re,
+    double* out_e2_im);
+
 #ifdef __cplusplus
 }
 #endif

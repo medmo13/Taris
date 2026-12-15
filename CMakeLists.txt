@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(taris VERSION 0.0.4 LANGUAGES CXX)
+project(taris VERSION 0.0.5 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -15,6 +15,7 @@ add_library(taris SHARED
     src/core/muffintin.cpp
     src/core/oracles.cpp
     src/core/periodic_table.cpp
+    src/core/radial_integrals.cpp
     src/core/taris_api.cpp
 )
 
@@ -63,4 +64,9 @@ if(TARIS_BUILD_TESTS)
     target_link_libraries(test_taris_continuum PRIVATE taris)
     target_compile_options(test_taris_continuum PRIVATE -O2 -Wall -Wextra -Wpedantic)
     add_test(NAME taris_continuum COMMAND test_taris_continuum)
+
+    add_executable(test_taris_radial tests/cpp/test_radial_integrals.cpp)
+    target_link_libraries(test_taris_radial PRIVATE taris)
+    target_compile_options(test_taris_radial PRIVATE -O2 -Wall -Wextra -Wpedantic)
+    add_test(NAME taris_radial COMMAND test_taris_radial)
 endif()

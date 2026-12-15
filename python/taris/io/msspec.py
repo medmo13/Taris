@@ -140,3 +140,93 @@ def read_tmatrix_rad_values(path: str | pathlib.Path) -> np.ndarray:
         for tok in _FLOAT_RE.findall(ln):
             vals.append(float(tok.replace("D", "E").replace("d", "e")))
     return np.asarray(vals, dtype=np.float64)
+
+
+def write_cluster_clu(
+    path: str | pathlib.Path,
+    positions_angstrom: np.ndarray,
+    proto_indices_1based: np.ndarray,
+    symbols: list[str] | None = None,
+    ipha: int = 1,
+) -> None:
+    """Write MsSpec-compatible cluster.clu matching read_cluster_clu."""
+    pos = np.asarray(positions_angstrom, dtype=np.float64)
+    proto = np.asarray(proto_indices_1based, dtype=np.int64)
+    n = pos.shape[0]
+    lines = [f"{int(ipha):5d}{n:6d}"]
+    for i in range(n):
+        sym = symbols[i] if symbols is not None else "X"
+        lines.append(
+            f"{i + 1:5d} {sym:>4s} {0:9d}"
+            f"{pos[i, 0]:10.5f}{pos[i, 1]:10.5f}{pos[i, 2]:10.5f}{int(proto[i]):5d}"
+        )
+    pathlib.Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def write_tmatrix_rad(
+    path: str | pathlib.Path,
+    k_eff_bohr: np.ndarray,
+    e1: np.ndarray,
+    e2: np.ndarray,
+    t_e1: np.ndarray,
+    t_e2: np.ndarray,
+    relativity: str = "sr",
+    spectroscopy: str = "PED",
+    e1_so: np.ndarray | None = None,
+    e2_so: np.ndarray | None = None,
+    t_e1_so: np.ndarray | None = None,
+    t_e2_so: np.ndarray | None = None,
+) -> None:
+    """Write MsSpec-compatible fort.55 / tmatrix.rad file (version 1.1 format)."""
+    spec_tag = "XAS " if spectroscopy.upper() == "XAS" else "PED "
+    rel_l = relativity.lower()
+    corr_map = {
+        "nr": "non-relativistic    ",
+        "sr": "scalar relativistic ",
+        "so": "spin-orbit          ",
+    }
+    corr = corr_map.get(rel_l, "scalar relativistic ")
+    lines = [
+        "-" * 138,
+        f"                                   matrix elements of {spec_tag:<4s} with corrections of type: {corr:<20s}",
+        "-" * 138,
+    ]
+    if spectroscopy.upper() != "LEED":
+        lines.extend([
+            "                electric dipole radial integrals       +                      electric quadrupole radial integrals",
+            "-" * 55 + "+" + "-" * 82,
+            "      R(li --> li - 1)           R(li --> li + 1)      +      R(li --> li - 2)           R(li --> li)               R(li --> li + 2)",
+            "-" * 55 + "+" + "-" * 82,
+        ])
+
+    def _conv(raw_val: complex, t_val: complex, k_b: complex) -> complex:
+        if raw_val == 0.0 or abs(t_val) < 1e-30:
+            return 0.0 + 0.0j
+        return np.conj((raw_val / t_val) * np.sqrt(k_b / np.pi))
+
+    def _fmt_line(d0: complex, d1: complex, q0: complex, q1: complex, q2: complex, tag: str) -> str:
+        return (
+            f" {d0.real:12.5E} {d0.imag:12.5E}  {d1.real:12.5E} {d1.imag:12.5E}"
+            f"    {q0.real:12.5E} {q0.imag:12.5E}  {q1.real:12.5E} {q1.imag:12.5E}"
+            f"  {q2.real:12.5E} {q2.imag:12.5E}    {tag}"
+        )
+
+    if spectroscopy.upper() != "LEED":
+        n_e = len(k_eff_bohr)
+        for ie in range(n_e):
+            kb = complex(k_eff_bohr[ie])
+            d0 = _conv(e1[ie, 0], t_e1[ie, 0], kb)
+            d1 = _conv(e1[ie, 1], t_e1[ie, 1], kb)
+            q0 = _conv(e2[ie, 0], t_e2[ie, 0], kb)
+            q1 = _conv(e2[ie, 1], t_e2[ie, 1], kb)
+            q2 = _conv(e2[ie, 2], t_e2[ie, 2], kb)
+            lines.append(_fmt_line(d0, d1, q0, q1, q2, "regular  "))
+            if rel_l == "so" and e1_so is not None and e2_so is not None and t_e1_so is not None and t_e2_so is not None:
+                ds0 = _conv(e1_so[ie, 0], t_e1_so[ie, 0], kb)
+                ds1 = _conv(e1_so[ie, 1], t_e1_so[ie, 1], kb)
+                qs0 = _conv(e2_so[ie, 0], t_e2_so[ie, 0], kb)
+                qs1 = _conv(e2_so[ie, 1], t_e2_so[ie, 1], kb)
+                qs2 = _conv(e2_so[ie, 2], t_e2_so[ie, 2], kb)
+                lines.append(_fmt_line(ds0, ds1, qs0, qs1, qs2, "spin-orbit"))
+
+    pathlib.Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
