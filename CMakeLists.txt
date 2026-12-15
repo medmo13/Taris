@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(taris VERSION 0.1.0 LANGUAGES CXX)
+project(taris VERSION 0.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -8,8 +8,10 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 option(TARIS_BUILD_TESTS "Build C++ unit tests" ON)
 
 add_library(taris SHARED
+    src/core/atomic_scf.cpp
     src/core/bessel.cpp
     src/core/oracles.cpp
+    src/core/periodic_table.cpp
     src/core/taris_api.cpp
 )
 
@@ -43,4 +45,9 @@ if(TARIS_BUILD_TESTS)
     target_link_libraries(test_taris_oracles PRIVATE taris)
     target_compile_options(test_taris_oracles PRIVATE -O2 -Wall -Wextra -Wpedantic)
     add_test(NAME taris_oracles COMMAND test_taris_oracles)
+
+    add_executable(test_taris_atomic tests/cpp/test_atomic.cpp)
+    target_link_libraries(test_taris_atomic PRIVATE taris)
+    target_compile_options(test_taris_atomic PRIVATE -O2 -Wall -Wextra -Wpedantic)
+    add_test(NAME taris_atomic COMMAND test_taris_atomic)
 endif()

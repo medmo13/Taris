@@ -1,8 +1,14 @@
 #include "taris/taris.h"
+#include "taris/atomic.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <new>
+
+struct taris_atom_s {
+    taris::atomic::AtomSolution sol;
+};
 
 namespace taris::detail {
 int spherical_bessel_jy_impl(
@@ -88,6 +94,80 @@ int taris_radial_phase_shifts_nr(
     int lmax,
     double* out_delta) {
     return taris::detail::radial_phase_shifts_nr_impl(k_au, nr, r_bohr, v_ry, lmax, out_delta);
+}
+
+int taris_atomic_z_from_symbol(const char* symbol) {
+    return taris::atomic::symbol_to_z(symbol);
+}
+
+const char* taris_atomic_symbol_from_z(int z) {
+    return taris::atomic::z_to_symbol(z);
+}
+
+taris_atom_t* taris_solve_atom(
+    int z,
+    const char* core_hole,
+    int charge_relaxation,
+    double ionicity,
+    int relativistic,
+    double alpha_xalpha,
+    int* out_err) {
+    int err = 0;
+    auto sol = taris::atomic::solve_atomic_scf(
+        z, core_hole, charge_relaxation != 0, ionicity, relativistic != 0, alpha_xalpha, &err);
+    if (out_err) *out_err = err;
+    if (err != 0) {
+        return nullptr;
+    }
+    auto* handle = new (std::nothrow) taris_atom_t{std::move(sol)};
+    if (!handle && out_err) *out_err = -1;
+    return handle;
+}
+
+void taris_free_atom(taris_atom_t* atom) {
+    delete atom;
+}
+
+int taris_atom_z(const taris_atom_t* atom) { return atom ? atom->sol.z : -1; }
+int taris_atom_converged(const taris_atom_t* atom) { return (atom && atom->sol.converged) ? 1 : 0; }
+int taris_atom_iterations(const taris_atom_t* atom) { return atom ? atom->sol.iterations : 0; }
+double taris_atom_residual(const taris_atom_t* atom) { return atom ? atom->sol.max_dv_residual : 0.0; }
+double taris_atom_total_electrons(const taris_atom_t* atom) { return atom ? atom->sol.total_charge : 0.0; }
+
+size_t taris_atom_nr(const taris_atom_t* atom) { return atom ? atom->sol.r.size() : 0; }
+const double* taris_atom_r_ptr(const taris_atom_t* atom) { return atom ? atom->sol.r.data() : nullptr; }
+const double* taris_atom_rho_rad_ptr(const taris_atom_t* atom) { return atom ? atom->sol.rho_rad.data() : nullptr; }
+const double* taris_atom_v_coul_ry_ptr(const taris_atom_t* atom) { return atom ? atom->sol.v_coul_ry.data() : nullptr; }
+const double* taris_atom_v_total_ry_ptr(const taris_atom_t* atom) { return atom ? atom->sol.v_total_ry.data() : nullptr; }
+
+size_t taris_atom_n_orbitals(const taris_atom_t* atom) { return atom ? atom->sol.orbitals.size() : 0; }
+
+int taris_atom_orbital_meta(
+    const taris_atom_t* atom,
+    size_t idx,
+    int* out_n,
+    int* out_l,
+    int* out_kappa,
+    double* out_occ,
+    double* out_eigenvalue_ry) {
+    if (!atom || idx >= atom->sol.orbitals.size()) return 1;
+    const auto& orb = atom->sol.orbitals[idx];
+    if (out_n) *out_n = orb.n;
+    if (out_l) *out_l = orb.l;
+    if (out_kappa) *out_kappa = orb.kappa;
+    if (out_occ) *out_occ = orb.occupation;
+    if (out_eigenvalue_ry) *out_eigenvalue_ry = orb.eigenvalue_ry;
+    return 0;
+}
+
+const double* taris_atom_orbital_p_ptr(const taris_atom_t* atom, size_t idx) {
+    if (!atom || idx >= atom->sol.orbitals.size()) return nullptr;
+    return atom->sol.orbitals[idx].p.data();
+}
+
+const double* taris_atom_orbital_q_ptr(const taris_atom_t* atom, size_t idx) {
+    if (!atom || idx >= atom->sol.orbitals.size()) return nullptr;
+    return atom->sol.orbitals[idx].q.data();
 }
 
 }  // extern "C"

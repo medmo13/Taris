@@ -19,9 +19,16 @@ from .oracles import (
     unitarity_residual,
     unwrap_phases,
 )
+from .atomic import (
+    AtomResult,
+    OrbitalResult,
+    atomic_symbol_from_z,
+    atomic_z_from_symbol,
+    solve_atom,
+)
 from . import io
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "__version__",
@@ -40,5 +47,10 @@ __all__ = [
     "unitarity_residual",
     "radial_phase_shifts_nr",
     "unwrap_phases",
+    "AtomResult",
+    "OrbitalResult",
+    "atomic_z_from_symbol",
+    "atomic_symbol_from_z",
+    "solve_atom",
     "io",
 ]

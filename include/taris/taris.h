@@ -90,6 +90,67 @@ int taris_radial_phase_shifts_nr(
     int lmax,
     double* out_delta);
 
+/* =========================================================================
+ * Self-Consistent Atomic Electronic Structure (v0.2.0, Z = 1..103)
+ * ========================================================================= */
+
+typedef struct taris_atom_s taris_atom_t;
+
+/**
+ * Look up atomic number Z (1..103) from element symbol (e.g. "Cu").
+ * Returns -1 if unknown.
+ */
+int taris_atomic_z_from_symbol(const char* symbol);
+
+/**
+ * Return canonical element symbol for Z (1..103), or "" if invalid.
+ */
+const char* taris_atomic_symbol_from_z(int z);
+
+/**
+ * Solve the self-consistent isolated-atom Dirac-Slater (relativistic != 0) or
+ * non-relativistic Hartree-Fock-Slater (relativistic == 0) equations in FP64.
+ *   core_hole         : NULL/"" for ground state, or shell label ("1s", "2p", "2p3/2", "3d", "4f")
+ *   charge_relaxation : non-zero adds screening electron to valence shell when core_hole is set
+ *   ionicity          : net ionic charge (+ removes electrons, - adds electrons)
+ *   alpha_xalpha      : Slater exchange parameter (standard = 2.0/3.0; 0.0 gives exact 1-e limit)
+ * Caller must free returned handle with taris_free_atom().
+ */
+taris_atom_t* taris_solve_atom(
+    int z,
+    const char* core_hole,
+    int charge_relaxation,
+    double ionicity,
+    int relativistic,
+    double alpha_xalpha,
+    int* out_err);
+
+void taris_free_atom(taris_atom_t* atom);
+
+int taris_atom_z(const taris_atom_t* atom);
+int taris_atom_converged(const taris_atom_t* atom);
+int taris_atom_iterations(const taris_atom_t* atom);
+double taris_atom_residual(const taris_atom_t* atom);
+double taris_atom_total_electrons(const taris_atom_t* atom);
+
+size_t taris_atom_nr(const taris_atom_t* atom);
+const double* taris_atom_r_ptr(const taris_atom_t* atom);
+const double* taris_atom_rho_rad_ptr(const taris_atom_t* atom);
+const double* taris_atom_v_coul_ry_ptr(const taris_atom_t* atom);
+const double* taris_atom_v_total_ry_ptr(const taris_atom_t* atom);
+
+size_t taris_atom_n_orbitals(const taris_atom_t* atom);
+int taris_atom_orbital_meta(
+    const taris_atom_t* atom,
+    size_t idx,
+    int* out_n,
+    int* out_l,
+    int* out_kappa,
+    double* out_occ,
+    double* out_eigenvalue_ry);
+const double* taris_atom_orbital_p_ptr(const taris_atom_t* atom, size_t idx);
+const double* taris_atom_orbital_q_ptr(const taris_atom_t* atom, size_t idx);
+
 #ifdef __cplusplus
 }
 #endif
