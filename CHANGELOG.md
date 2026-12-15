@@ -2,6 +2,14 @@
 
 All notable changes to `Taris` are documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and Semantic Versioning.
 
+## [0.0.3] - 2026-12-15
+
+### Added
+- Five exchange-correlation & optical self-energy modes (`XAlphaReal`, `DiracHaraReal`, `HedinLundqvistReal`, `DiracHaraComplex`, `HedinLundqvistComplex`) in clean-sheet `FP64` with adaptive 8/16-point Gauss-Legendre principal-value integration.
+- Mattheiss cluster overlapping via Löwdin $\alpha_0$ spherical averaging (`O(h^4)` 4-point Lagrange on $s V(s)$ and $\rho_{\mathrm{rad}}(s)/s$), interstitial Fermi/constant potential evaluation (`v_cons_ry`, `rho_int`, `rs_int`, `ef_tr_ry`), touching/`radius_overlapping`/`hydrogen_radius` sphere radii, and geometric-shell prototype deduplication.
+- C ABI (`taris_eval_xc`, `taris_lowdin_average`, `taris_build_muffintin`, `taris_mt_*`) and Python API (`Cluster`, `make_fcc_cluster`, `eval_exchange_correlation`, `lowdin_average`, `build_muffintin`, `MuffinTinResult`).
+- Verified Löwdin exact `1/s` analytical identity (`<1e-6`), XC real/complex sign conventions, `Cu13` FCC symmetry deduplication, and `MgO` multi-element cluster build.
+
 ## [0.0.2] - 2026-12-15
 
 ### Added

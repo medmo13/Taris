@@ -156,6 +156,107 @@ def _load_lib() -> ctypes.CDLL:
     lib.taris_atom_orbital_q_ptr.argtypes = [c_void_p, ctypes.c_size_t]
     lib.taris_atom_orbital_q_ptr.restype = c_dbl_p
 
+    # v0.0.3 XC & Muffin-Tin bindings
+    pass_char_pp = ctypes.POINTER(ctypes.c_char_p)
+
+    lib.taris_eval_xc.argtypes = [
+        ctypes.c_int,
+        ctypes.c_double,
+        ctypes.c_double,
+        ctypes.c_double,
+        c_dbl_p,
+        c_dbl_p,
+    ]
+    lib.taris_eval_xc.restype = ctypes.c_int
+
+    lib.taris_lowdin_average.argtypes = [
+        ctypes.c_size_t,
+        c_dbl_p,
+        c_dbl_p,
+        ctypes.c_double,
+        ctypes.c_size_t,
+        c_dbl_p,
+        ctypes.c_int,
+        c_dbl_p,
+    ]
+    lib.taris_lowdin_average.restype = ctypes.c_int
+
+    lib.taris_build_muffintin.argtypes = [
+        ctypes.c_size_t,
+        c_int_p,
+        c_dbl_p,
+        c_dbl_p,
+        c_dbl_p,
+        c_int_p,
+        c_dbl_p,
+        c_int_p,
+        pass_char_pp,
+        c_dbl_p,
+        ctypes.c_int,
+        ctypes.c_double,
+        ctypes.c_double,
+        ctypes.c_double,
+        c_int_p,
+    ]
+    lib.taris_build_muffintin.restype = c_void_p
+
+    lib.taris_free_muffintin.argtypes = [c_void_p]
+    lib.taris_free_muffintin.restype = None
+
+    lib.taris_mt_n_atoms.argtypes = [c_void_p]
+    lib.taris_mt_n_atoms.restype = ctypes.c_size_t
+
+    lib.taris_mt_n_prototypes.argtypes = [c_void_p]
+    lib.taris_mt_n_prototypes.restype = ctypes.c_size_t
+
+    lib.taris_mt_atom_to_proto.argtypes = [c_void_p, ctypes.c_size_t]
+    lib.taris_mt_atom_to_proto.restype = ctypes.c_size_t
+
+    lib.taris_mt_v_cons_ry.argtypes = [c_void_p]
+    lib.taris_mt_v_cons_ry.restype = ctypes.c_double
+
+    lib.taris_mt_rho_int.argtypes = [c_void_p]
+    lib.taris_mt_rho_int.restype = ctypes.c_double
+
+    lib.taris_mt_rs_int.argtypes = [c_void_p]
+    lib.taris_mt_rs_int.restype = ctypes.c_double
+
+    lib.taris_mt_ef_tr_ry.argtypes = [c_void_p]
+    lib.taris_mt_ef_tr_ry.restype = ctypes.c_double
+
+    lib.taris_mt_proto_z.argtypes = [c_void_p, ctypes.c_size_t]
+    lib.taris_mt_proto_z.restype = ctypes.c_int
+
+    lib.taris_mt_proto_r_mt.argtypes = [c_void_p, ctypes.c_size_t]
+    lib.taris_mt_proto_r_mt.restype = ctypes.c_double
+
+    lib.taris_mt_proto_r_ws.argtypes = [c_void_p, ctypes.c_size_t]
+    lib.taris_mt_proto_r_ws.restype = ctypes.c_double
+
+    lib.taris_mt_proto_nr.argtypes = [c_void_p, ctypes.c_size_t]
+    lib.taris_mt_proto_nr.restype = ctypes.c_size_t
+
+    lib.taris_mt_proto_r_ptr.argtypes = [c_void_p, ctypes.c_size_t]
+    lib.taris_mt_proto_r_ptr.restype = c_dbl_p
+
+    lib.taris_mt_proto_rho_rad_ptr.argtypes = [c_void_p, ctypes.c_size_t]
+    lib.taris_mt_proto_rho_rad_ptr.restype = c_dbl_p
+
+    lib.taris_mt_proto_v_coul_ry_ptr.argtypes = [c_void_p, ctypes.c_size_t]
+    lib.taris_mt_proto_v_coul_ry_ptr.restype = c_dbl_p
+
+    lib.taris_mt_eval_proto_potential.argtypes = [
+        c_void_p,
+        ctypes.c_size_t,
+        ctypes.c_double,
+        ctypes.c_double,
+        c_dbl_p,
+        c_dbl_p,
+        c_dbl_p,
+        c_dbl_p,
+    ]
+    lib.taris_mt_eval_proto_potential.restype = ctypes.c_int
+
     return lib
 
 

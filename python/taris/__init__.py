@@ -26,9 +26,19 @@ from .atomic import (
     atomic_z_from_symbol,
     solve_atom,
 )
+from .muffintin import (
+    Cluster,
+    MuffinTinResult,
+    PrototypePotential,
+    XcType,
+    build_muffintin,
+    eval_exchange_correlation,
+    lowdin_average,
+    make_fcc_cluster,
+)
 from . import io
 
-__version__ = "0.0.2"
+__version__ = "0.0.3"
 
 __all__ = [
     "__version__",
@@ -52,5 +62,13 @@ __all__ = [
     "atomic_z_from_symbol",
     "atomic_symbol_from_z",
     "solve_atom",
+    "XcType",
+    "Cluster",
+    "PrototypePotential",
+    "MuffinTinResult",
+    "make_fcc_cluster",
+    "eval_exchange_correlation",
+    "lowdin_average",
+    "build_muffintin",
     "io",
 ]

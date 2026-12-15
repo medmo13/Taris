@@ -151,6 +151,101 @@ int taris_atom_orbital_meta(
 const double* taris_atom_orbital_p_ptr(const taris_atom_t* atom, size_t idx);
 const double* taris_atom_orbital_q_ptr(const taris_atom_t* atom, size_t idx);
 
+/* =========================================================================
+ * Cluster Muffin-Tin Potential & Exchange-Correlation (v0.0.3)
+ * ========================================================================= */
+
+typedef struct taris_mt_s taris_mt_t;
+
+enum taris_xc_e {
+    TARIS_XC_XALPHA_REAL = 0,
+    TARIS_XC_DIRAC_HARA_REAL = 1,
+    TARIS_XC_HEDIN_LUNDQVIST_REAL = 2,
+    TARIS_XC_DIRAC_HARA_COMPLEX = 3,
+    TARIS_XC_HEDIN_LUNDQVIST_COMPLEX = 4
+};
+
+/**
+ * Evaluate optical exchange-correlation potential (Ry) at Wigner-Seitz r_s (Bohr)
+ * and local kinetic energy above Fermi level e_above_ef_ry (Ry).
+ * out_im_mag_ry >= 0 is the non-negative absorption magnitude.
+ */
+void taris_eval_xc(
+    int xc_mode,
+    double rs_bohr,
+    double e_above_ef_ry,
+    double alpha_xalpha,
+    double* out_re_ry,
+    double* out_im_mag_ry);
+
+/**
+ * Analytical test helper exposing Lowdin alpha_0 spherical average on arbitrary radial grid.
+ */
+void taris_lowdin_average(
+    size_t n_src,
+    const double* r_src,
+    const double* f_src,
+    double d_bohr,
+    size_t n_dst,
+    const double* r_dst,
+    int is_rho_rad,
+    double* out_avg);
+
+/**
+ * Build Mattheiss muffin-tin potential for a cluster of N atoms in Bohr.
+ * Array inputs (length n_atoms): z[], x_bohr[], y_bohr[], z_bohr[], is_absorber[],
+ * ionicity[], charge_relaxation[], core_hole_str[] (or NULL), r_mt_override[].
+ */
+taris_mt_t* taris_build_muffintin(
+    size_t n_atoms,
+    const int* z,
+    const double* x_bohr,
+    const double* y_bohr,
+    const double* z_bohr,
+    const int* is_absorber,
+    const double* ionicity,
+    const int* charge_relaxation,
+    const char* const* core_hole_labels,
+    const double* r_mt_override,
+    int xc_mode,
+    double radius_overlapping,
+    double hydrogen_radius_bohr,
+    double alpha_xalpha,
+    int* out_err);
+
+void taris_free_muffintin(taris_mt_t* mt);
+
+size_t taris_mt_n_atoms(const taris_mt_t* mt);
+size_t taris_mt_n_prototypes(const taris_mt_t* mt);
+int taris_mt_atom_to_proto(const taris_mt_t* mt, size_t atom_idx);
+double taris_mt_v_cons_ry(const taris_mt_t* mt);
+double taris_mt_rho_int(const taris_mt_t* mt);
+double taris_mt_rs_int(const taris_mt_t* mt);
+double taris_mt_ef_tr_ry(const taris_mt_t* mt);
+
+int taris_mt_proto_z(const taris_mt_t* mt, size_t proto_idx);
+double taris_mt_proto_r_mt(const taris_mt_t* mt, size_t proto_idx);
+double taris_mt_proto_r_ws(const taris_mt_t* mt, size_t proto_idx);
+size_t taris_mt_proto_nr(const taris_mt_t* mt, size_t proto_idx);
+const double* taris_mt_proto_r_ptr(const taris_mt_t* mt, size_t proto_idx);
+const double* taris_mt_proto_rho_rad_ptr(const taris_mt_t* mt, size_t proto_idx);
+const double* taris_mt_proto_v_coul_ry_ptr(const taris_mt_t* mt, size_t proto_idx);
+
+/**
+ * Evaluate full complex optical potential V(r) = V_coul(r) + V_xc(r; E) (in Ry)
+ * for prototype `proto_idx` at cluster kinetic energy `e_kin_ry` (relative to vacuum)
+ * and extra constant broadening `gamma_ry >= 0` (out_im_mag_ry >= 0).
+ */
+int taris_mt_eval_proto_potential(
+    const taris_mt_t* mt,
+    size_t proto_idx,
+    double e_kin_ry,
+    double gamma_ry,
+    double* out_v_re_ry,
+    double* out_v_im_mag_ry,
+    double* out_v0_re_ry,
+    double* out_v0_im_mag_ry);
+
 #ifdef __cplusplus
 }
 #endif

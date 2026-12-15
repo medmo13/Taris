@@ -1,0 +1,95 @@
+#ifndef TARIS_MUFFINTIN_HPP
+#define TARIS_MUFFINTIN_HPP
+
+#include "taris/atomic.hpp"
+
+#include <string>
+#include <vector>
+
+namespace taris::mt {
+
+enum class XcType : int {
+    XAlphaReal = 0,
+    DiracHaraReal = 1,
+    HedinLundqvistReal = 2,
+    DiracHaraComplex = 3,
+    HedinLundqvistComplex = 4,
+};
+
+struct SiteSpec {
+    int z;
+    double x_bohr;
+    double y_bohr;
+    double z_bohr;
+    bool is_absorber;
+    double ionicity;
+    bool charge_relaxation;
+    std::string core_hole;
+    double r_mt_override_bohr; /* <= 0 means compute automatically */
+};
+
+struct PrototypePotential {
+    int proto_index;
+    int z;
+    bool is_absorber;
+    int species_index;
+    double r_mt_bohr;
+    double r_ws_bohr;
+    double v0_coul_plus_x_ry;       /* Static interstitial v_cons estimate (Ry) */
+    std::vector<double> r;          /* Radial mesh (Bohr) */
+    std::vector<double> rho_rad;    /* 4*pi*r^2*rho(r) after Mattheiss superposition */
+    std::vector<double> v_coul_ry;  /* Coulomb potential after Mattheiss superposition (Ry) */
+};
+
+struct MuffinTinModel {
+    XcType xc;
+    double alpha_xalpha;
+    double radius_overlapping;
+    double hydrogen_radius_bohr;
+    double v_cons_ry;       /* Interstitial Coulomb + static exchange baseline (Ry) */
+    double rho_int;         /* Interstitial electron density (electrons / Bohr^3) */
+    double rs_int;          /* Interstitial Wigner-Seitz parameter (Bohr) */
+    double ef_tr_ry;        /* Interstitial Fermi energy reference (Ry) */
+    std::vector<int> atom_to_proto;
+    std::vector<atomic::AtomSolution> species_atoms;
+    std::vector<PrototypePotential> prototypes;
+};
+
+/**
+ * Evaluate optical exchange-correlation / Hedin-Lundqvist self-energy (Ry) at
+ * Wigner-Seitz parameter r_s (Bohr) and kinetic energy above Fermi level e_above_ef_ry (Ry).
+ * Note: out_im_mag_ry >= 0 is the non-negative absorption magnitude |Im Sigma|.
+ */
+void eval_exchange_correlation(
+    XcType xc,
+    double rs,
+    double e_above_ef_ry,
+    double alpha_xalpha,
+    double* out_re_ry,
+    double* out_im_mag_ry);
+
+/**
+ * Perform exact Mattheiss Lowdin alpha_0 spherical average of radial table f(s)
+ * centered at distance d_ij onto target radial grid r_target:
+ *   f_avg(r) = (1 / (2 r d)) * int_{|d-r|}^{d+r} s * f(s) ds   (if is_rho_rad == false)
+ *   rho_rad_avg(r) = (r / (2 d)) * int_{|d-r|}^{d+r} (rho_rad(s) / s) ds  (if is_rho_rad == true).
+ */
+void lowdin_spherical_average(
+    const std::vector<double>& r_src,
+    const std::vector<double>& f_src,
+    double d_bohr,
+    const std::vector<double>& r_dst,
+    bool is_rho_rad,
+    std::vector<double>& out_add);
+
+MuffinTinModel build_muffintin_model(
+    const std::vector<SiteSpec>& sites,
+    XcType xc,
+    double radius_overlapping,
+    double hydrogen_radius_bohr,
+    double alpha_xalpha,
+    int* out_err);
+
+}  // namespace taris::mt
+
+#endif /* TARIS_MUFFINTIN_HPP */

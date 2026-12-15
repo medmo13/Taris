@@ -1,5 +1,6 @@
 #include "taris/taris.h"
 #include "taris/atomic.hpp"
+#include "taris/muffintin.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -8,6 +9,10 @@
 
 struct taris_atom_s {
     taris::atomic::AtomSolution sol;
+};
+
+struct taris_mt_s {
+    taris::mt::MuffinTinModel model;
 };
 
 namespace taris::detail {
@@ -25,7 +30,7 @@ const char* taris_version_string(void) {
 #ifdef TARIS_VERSION_STRING
     return TARIS_VERSION_STRING;
 #else
-    return "0.0.2";
+    return "0.0.3";
 #endif
 }
 
@@ -168,6 +173,173 @@ const double* taris_atom_orbital_p_ptr(const taris_atom_t* atom, size_t idx) {
 const double* taris_atom_orbital_q_ptr(const taris_atom_t* atom, size_t idx) {
     if (!atom || idx >= atom->sol.orbitals.size()) return nullptr;
     return atom->sol.orbitals[idx].q.data();
+}
+
+void taris_eval_xc(
+    int xc_mode,
+    double rs_bohr,
+    double e_above_ef_ry,
+    double alpha_xalpha,
+    double* out_re_ry,
+    double* out_im_mag_ry) {
+    taris::mt::eval_exchange_correlation(
+        static_cast<taris::mt::XcType>(xc_mode),
+        rs_bohr,
+        e_above_ef_ry,
+        alpha_xalpha,
+        out_re_ry,
+        out_im_mag_ry);
+}
+
+void taris_lowdin_average(
+    size_t n_src,
+    const double* r_src,
+    const double* f_src,
+    double d_bohr,
+    size_t n_dst,
+    const double* r_dst,
+    int is_rho_rad,
+    double* out_avg) {
+    if (!r_src || !f_src || !r_dst || !out_avg || n_src == 0 || n_dst == 0) return;
+    std::vector<double> r_s(r_src, r_src + n_src);
+    std::vector<double> f_s(f_src, f_src + n_src);
+    std::vector<double> r_d(r_dst, r_dst + n_dst);
+    std::vector<double> out(n_dst, 0.0);
+    taris::mt::lowdin_spherical_average(r_s, f_s, d_bohr, r_d, is_rho_rad != 0, out);
+    std::copy(out.begin(), out.end(), out_avg);
+}
+
+taris_mt_t* taris_build_muffintin(
+    size_t n_atoms,
+    const int* z,
+    const double* x_bohr,
+    const double* y_bohr,
+    const double* z_bohr,
+    const int* is_absorber,
+    const double* ionicity,
+    const int* charge_relaxation,
+    const char* const* core_hole_labels,
+    const double* r_mt_override,
+    int xc_mode,
+    double radius_overlapping,
+    double hydrogen_radius_bohr,
+    double alpha_xalpha,
+    int* out_err) {
+    if (n_atoms == 0 || !z || !x_bohr || !y_bohr || !z_bohr) {
+        if (out_err) *out_err = 1;
+        return nullptr;
+    }
+    std::vector<taris::mt::SiteSpec> sites(n_atoms);
+    for (size_t i = 0; i < n_atoms; ++i) {
+        sites[i].z = z[i];
+        sites[i].x_bohr = x_bohr[i];
+        sites[i].y_bohr = y_bohr[i];
+        sites[i].z_bohr = z_bohr[i];
+        sites[i].is_absorber = is_absorber ? (is_absorber[i] != 0) : (i == 0);
+        sites[i].ionicity = ionicity ? ionicity[i] : 0.0;
+        sites[i].charge_relaxation = charge_relaxation ? (charge_relaxation[i] != 0) : true;
+        if (core_hole_labels && core_hole_labels[i] && core_hole_labels[i][0] != '\0') {
+            sites[i].core_hole = core_hole_labels[i];
+        }
+        sites[i].r_mt_override_bohr = r_mt_override ? r_mt_override[i] : 0.0;
+    }
+    int err = 0;
+    auto model = taris::mt::build_muffintin_model(
+        sites,
+        static_cast<taris::mt::XcType>(xc_mode),
+        radius_overlapping,
+        hydrogen_radius_bohr,
+        alpha_xalpha,
+        &err);
+    if (out_err) *out_err = err;
+    if (err != 0) return nullptr;
+    auto* handle = new (std::nothrow) taris_mt_t{std::move(model)};
+    if (!handle && out_err) *out_err = -1;
+    return handle;
+}
+
+void taris_free_muffintin(taris_mt_t* mt) {
+    delete mt;
+}
+
+size_t taris_mt_n_atoms(const taris_mt_t* mt) { return mt ? mt->model.atom_to_proto.size() : 0; }
+size_t taris_mt_n_prototypes(const taris_mt_t* mt) { return mt ? mt->model.prototypes.size() : 0; }
+int taris_mt_atom_to_proto(const taris_mt_t* mt, size_t atom_idx) {
+    if (!mt || atom_idx >= mt->model.atom_to_proto.size()) return -1;
+    return mt->model.atom_to_proto[atom_idx];
+}
+double taris_mt_v_cons_ry(const taris_mt_t* mt) { return mt ? mt->model.v_cons_ry : 0.0; }
+double taris_mt_rho_int(const taris_mt_t* mt) { return mt ? mt->model.rho_int : 0.0; }
+double taris_mt_rs_int(const taris_mt_t* mt) { return mt ? mt->model.rs_int : 0.0; }
+double taris_mt_ef_tr_ry(const taris_mt_t* mt) { return mt ? mt->model.ef_tr_ry : 0.0; }
+
+int taris_mt_proto_z(const taris_mt_t* mt, size_t proto_idx) {
+    if (!mt || proto_idx >= mt->model.prototypes.size()) return -1;
+    return mt->model.prototypes[proto_idx].z;
+}
+double taris_mt_proto_r_mt(const taris_mt_t* mt, size_t proto_idx) {
+    if (!mt || proto_idx >= mt->model.prototypes.size()) return 0.0;
+    return mt->model.prototypes[proto_idx].r_mt_bohr;
+}
+double taris_mt_proto_r_ws(const taris_mt_t* mt, size_t proto_idx) {
+    if (!mt || proto_idx >= mt->model.prototypes.size()) return 0.0;
+    return mt->model.prototypes[proto_idx].r_ws_bohr;
+}
+size_t taris_mt_proto_nr(const taris_mt_t* mt, size_t proto_idx) {
+    if (!mt || proto_idx >= mt->model.prototypes.size()) return 0;
+    return mt->model.prototypes[proto_idx].r.size();
+}
+const double* taris_mt_proto_r_ptr(const taris_mt_t* mt, size_t proto_idx) {
+    if (!mt || proto_idx >= mt->model.prototypes.size()) return nullptr;
+    return mt->model.prototypes[proto_idx].r.data();
+}
+const double* taris_mt_proto_rho_rad_ptr(const taris_mt_t* mt, size_t proto_idx) {
+    if (!mt || proto_idx >= mt->model.prototypes.size()) return nullptr;
+    return mt->model.prototypes[proto_idx].rho_rad.data();
+}
+const double* taris_mt_proto_v_coul_ry_ptr(const taris_mt_t* mt, size_t proto_idx) {
+    if (!mt || proto_idx >= mt->model.prototypes.size()) return nullptr;
+    return mt->model.prototypes[proto_idx].v_coul_ry.data();
+}
+
+int taris_mt_eval_proto_potential(
+    const taris_mt_t* mt,
+    size_t proto_idx,
+    double e_kin_ry,
+    double gamma_ry,
+    double* out_v_re_ry,
+    double* out_v_im_mag_ry,
+    double* out_v0_re_ry,
+    double* out_v0_im_mag_ry) {
+    if (!mt || proto_idx >= mt->model.prototypes.size() || !out_v_re_ry || !out_v_im_mag_ry) {
+        return 1;
+    }
+    constexpr double kPi = 3.14159265358979323846;
+    const auto& proto = mt->model.prototypes[proto_idx];
+    const double gamma = std::max(0.0, gamma_ry);
+    const size_t nr = proto.r.size();
+
+    for (size_t i = 0; i < nr; ++i) {
+        const double ri = proto.r[i];
+        const double rho_i = std::max(1e-30, proto.rho_rad[i] / (4.0 * kPi * ri * ri));
+        const double rs_i = std::cbrt(3.0 / (4.0 * kPi * rho_i));
+        double vxc_re = 0.0, vxc_im = 0.0;
+        taris::mt::eval_exchange_correlation(
+            mt->model.xc, rs_i, e_kin_ry, mt->model.alpha_xalpha, &vxc_re, &vxc_im);
+        out_v_re_ry[i] = proto.v_coul_ry[i] + vxc_re;
+        out_v_im_mag_ry[i] = gamma + vxc_im;
+    }
+
+    double v0_re_xc = 0.0, v0_im_xc = 0.0;
+    taris::mt::eval_exchange_correlation(
+        mt->model.xc, mt->model.rs_int, e_kin_ry, mt->model.alpha_xalpha, &v0_re_xc, &v0_im_xc);
+    double vx_static = 0.0;
+    taris::mt::eval_exchange_correlation(
+        taris::mt::XcType::XAlphaReal, mt->model.rs_int, 0.0, mt->model.alpha_xalpha, &vx_static, nullptr);
+
+    if (out_v0_re_ry) *out_v0_re_ry = (mt->model.v_cons_ry - vx_static) + v0_re_xc;
+    if (out_v0_im_mag_ry) *out_v0_im_mag_ry = gamma + v0_im_xc;
+    return 0;
 }
 
 }  // extern "C"
