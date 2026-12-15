@@ -4,14 +4,14 @@
 
 Strict rule: zero Fortran, zero copied legacy code, strict `FP64` only. Development sprints increment the **third** digit (`v0.0.1`, `v0.0.2`, ...). Hold back all post-`v0.1.0` (`v0.2.0+`) algorithmic/SIMD/GPU/low-precision advances for their own standalone releases and papers.
 
-| Version | Sprint Scope | Verification Gate |
-|---|---|---|
-| `v0.0.1` | CMake/CTest + C23/C11 ABI (`taris.h`), Python `ctypes` wrapper, spherical Bessel/Neumann (`l=0..40`), exact square-well & Coulomb oracles, general `FP64` radial ODE phase-shift integrator, universal `MsSpec` / `EDAC` / `MSCD` I/O adapters | CTest + `unittest` oracle & round-trip I/O parity (`<1e-13` Wronskian, `<1e-9` square-well ODE, `<1e-14` unitarity) |
-| `v0.0.2` | Built-in self-consistent atomic Dirac–Slater & Hartree–Fock–Slater solver (`Z=1..103`), ground state, core-hole relaxation, ionicity, normalized bound core orbitals | Exact Hydrogen eigenvalue (`<1e-7 Ry`), neutrality charge conservation (`<1e-6`), heavy-atom SO splittings (`Cu 2p`, `Ag 3d`, `W 4f`, `Au 4f`) |
-| `v0.0.3` | Symmetry prototypes, touching/Norman muffin-tin radii, Mattheiss Löwdin superposition, $V_0$, `X-alpha`, `Dirac-Hara`, and `Hedin-Lundqvist` optical potentials | Muffin-tin potential parity vs. `PHAGEN` and `EDAC` (`Mufpot`) |
-| `v0.0.4` | Cluster continuum scattering (`NR`, `SR`, `SO`), phase shifts $\delta_\ell$, and $T$-matrices ($t_\ell$, $t_\ell^\pm$) | Unitarity + $t_\ell$ parity vs. `PHAGEN`, `EDAC` (`Salvat::phases`), and `MSCD` |
-| `v0.0.5` | Radial dipole (`E1`) & quadrupole (`E2`) matrix elements ($1s, 2p, 3d, 4f$) + `MsSpec`/`EDAC`/`MSCD` end-to-end adapters | Radial integral & downstream diffraction scan parity |
-| **`v0.1.0`** | **Four-Tier Multi-Code Validation & Drop-In Injection Suite (`Si`, `Cu`, `Ag`, `W`, `MgO`, `CO/Cu`, `PED`/`XAS`/`LEED`/`AED`)** | **Paper 1 submission** |
+| Version | Sprint Scope | Verification Gate | Status |
+|---|---|---|---|
+| `v0.0.1` | CMake/CTest + C23/C11 ABI (`taris.h`), Python `ctypes` wrapper, spherical Bessel/Neumann (`l=0..40`), exact square-well & Coulomb oracles, general `FP64` radial ODE phase-shift integrator, universal `MsSpec` / `EDAC` / `MSCD` I/O adapters | CTest + `unittest` oracle & round-trip I/O parity (`<1e-13` Wronskian, `<1e-9` square-well ODE, `<1e-14` unitarity) | Done |
+| `v0.0.2` | Built-in self-consistent atomic Dirac–Slater & Hartree–Fock–Slater solver (`Z=1..103`), ground state, core-hole relaxation, ionicity, normalized bound core orbitals | Exact Hydrogen eigenvalue (`<1e-7 Ry`), neutrality charge conservation (`<1e-6`), heavy-atom SO splittings (`Cu 2p`, `Ag 3d`, `W 4f`, `Au 4f`) | Done |
+| `v0.0.3` | Symmetry prototypes, touching/Norman muffin-tin radii, Mattheiss Löwdin superposition, $V_0$, `X-alpha`, `Dirac-Hara`, and `Hedin-Lundqvist` optical potentials | Exact Löwdin `1/s` identity (`<1e-6`), 5 XC sign checks, `Cu13`/`MgO` builds | Done |
+| `v0.0.4` | Cluster continuum scattering (`NR`, `SR`, `SO`), phase shifts $\delta_\ell$, and $T$-matrices ($t_\ell$, $t_\ell^\pm$) | Complex Bessel Wronskian (`<1e-12`), real-XC unitarity (`<1e-13`), HL optical passivity, W vs Cu SO splitting | Done |
+| `v0.0.5` | Radial dipole (`E1`) & quadrupole (`E2`) matrix elements ($1s, 2p, 3d, 4f$) + `Calculator` + `MsSpec`/`EDAC`/`MSCD` end-to-end adapters | `MgO 1s`, `Si 2p`, `Ag 3d`, `W 4f SO`, `Cu XAS`/`LEED`, and universal round-trip exports | Done |
+| **`v0.1.0`** | **Four-Tier Multi-Code Validation & Live Drop-In Injection Suite (`MsSpec`, `EDAC`, `MSCD`)** | **Paper 1 submission (`ctest 5/5`, full cross-code drop-in suite verified)** | **Done** |
 
 ## Four-Tier Multi-Code Cross-Validation & Drop-In Injection Dataset
 

@@ -371,10 +371,17 @@ PrototypeEnergyScattering solve_prototype_continuum(
     const size_t nr = proto.r.size();
     const double gamma = std::max(0.0, opt.gamma_ry);
 
+    /* Locate last mesh index <= r_mt before evaluating V_opt(r) up to i_mt + 2 */
+    size_t i_mt = 0;
+    while (i_mt + 1 < nr && proto.r[i_mt + 1] <= proto.r_mt_bohr) {
+        ++i_mt;
+    }
+    const size_t i_eval_max = std::min(nr, i_mt + 3);
+
     /* Evaluate optical potential V_opt(r) = V_re(r) - i * |V_im(r)| (e^{+ikr} absorption) */
-    std::vector<cd> v_ry(nr);
-    std::vector<cd> v_ha(nr);
-    for (size_t i = 0; i < nr; ++i) {
+    std::vector<cd> v_ry(nr, cd(0.0, 0.0));
+    std::vector<cd> v_ha(nr, cd(0.0, 0.0));
+    for (size_t i = 0; i < i_eval_max; ++i) {
         const double ri = proto.r[i];
         const double rho_i = std::max(1e-30, proto.rho_rad[i] / (4.0 * kPi * ri * ri));
         const double rs_i = std::cbrt(3.0 / (4.0 * kPi * rho_i));
@@ -420,11 +427,6 @@ PrototypeEnergyScattering solve_prototype_continuum(
         jr.data(), ji.data(), yr.data(), yi.data(),
         djr.data(), dji.data(), dyr.data(), dyi.data());
 
-    /* Locate last mesh index <= r_mt */
-    size_t i_mt = 0;
-    while (i_mt + 1 < nr && proto.r[i_mt + 1] <= proto.r_mt_bohr) {
-        ++i_mt;
-    }
     const double h = std::log(proto.r.back() / proto.r.front()) / static_cast<double>(nr - 1);
 
     PrototypeEnergyScattering out{};

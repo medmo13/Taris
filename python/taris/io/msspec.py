@@ -74,35 +74,28 @@ def write_tmatrix_tl(
     lmax_mode: int = 0,
     tl_spin: list[list[np.ndarray]] | None = None,
 ) -> None:
-    """Write MsSpec-compatible fort.35 / tmatrix.tl file."""
+    """Write MsSpec-compatible fort.35 / tmatrix.tl file matching PHAGEN/do_main.f."""
+    del energies_ev  # Fortran tmatrix.tl carries no kinetic-energy text banner
     nat = len(tl)
     ne = len(k_angs)
     k_arr = np.asarray(k_angs, dtype=np.complex128)
-    out_lines = [f"{nat:5d}{ne:5d}{itl:5d}{ipot:5d}{lmax_mode:5d}"]
+    out_lines = [f"{nat:9d}{ne:9d}{itl:9d}{ipot:9d}{lmax_mode:9d}"]
 
     for ie in range(ne):
-        e_val = (
-            float(energies_ev[ie])
-            if energies_ev is not None
-            else float(np.real((k_arr[ie] * BOHR_TO_ANGSTROM) ** 2) * RY_TO_EV)
-        )
-        out_lines.append(f"++++++++++++++  KINETIC ENERGY POINT {ie + 1:4d} : {e_val:8.2f} eV ++++++++++++++")
         lmax_row = [tl[ia][ie].shape[0] - 1 for ia in range(nat)]
-        for start in range(0, nat, 4):
-            chunk = lmax_row[start : start + 4]
+        for start in range(0, nat, 8):
+            chunk = lmax_row[start : start + 8]
             out_lines.append("".join(f"{val:9d}" for val in chunk))
         kr = float(k_arr[ie].real)
         ki = float(k_arr[ie].imag)
         for ia in range(nat):
-            out_lines.append(f" ATOM {ia + 1:5d}")
+            out_lines.append(f"--------------------------  ATOM {ia + 1:3d}  -----------------------")
             arr = np.asarray(tl[ia][ie], dtype=np.complex128)
             arr2 = np.asarray(tl_spin[ia][ie], dtype=np.complex128) if tl_spin is not None else None
             for l in range(arr.shape[0]):
-                base = (
-                    f"{kr:19.6E}{ki:18.6E}{arr[l].real:18.6E}{arr[l].imag:18.6E}"
-                )
+                base = f"   {kr:9.4f} {ki:9.4f}     {arr[l].real:13.6E}     {arr[l].imag:13.6E}"
                 if arr2 is not None:
-                    base += f"{arr2[l].real:18.6E}{arr2[l].imag:18.6E}"
+                    base += f"     {arr2[l].real:13.6E}     {arr2[l].imag:13.6E}"
                 out_lines.append(base)
 
     pathlib.Path(path).write_text("\n".join(out_lines) + "\n", encoding="utf-8")

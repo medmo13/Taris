@@ -30,7 +30,12 @@ class TarisResult:
     xc: str
     level: str | None
 
-    def export_msspec(self, folder: str | pathlib.Path) -> dict[str, pathlib.Path]:
+    def export_msspec(
+        self,
+        folder: str | pathlib.Path,
+        proto_rep_atoms: Sequence[int] | None = None,
+        write_cluster: bool = True,
+    ) -> dict[str, pathlib.Path]:
         """Export fort.35 (tmatrix.tl), fort.55 (tmatrix.rad), and cluster.clu to `folder`."""
         out_dir = pathlib.Path(folder)
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -39,12 +44,15 @@ class TarisResult:
 
         # Conjugate (k, t_l) into MsSpec/PHAGEN e^{-ikr} outgoing-wave convention
         k_angs_ph = np.conj(tm.k_eff) / BOHR_TO_ANGSTROM
-        n_proto = mt.n_prototypes
+        if proto_rep_atoms is None:
+            proto_map = list(range(mt.n_prototypes))
+        else:
+            proto_map = [int(mt.atom_to_proto[int(a)]) for a in proto_rep_atoms]
         n_e = tm.n_energies
-        tl_ph = [[np.conj(tm.table[ie][ip].t) for ie in range(n_e)] for ip in range(n_proto)]
+        tl_ph = [[np.conj(tm.table[ie][ip].t) for ie in range(n_e)] for ip in proto_map]
         tl_spin = None
         if self.relativity.lower() == "so":
-            tl_spin = [[np.conj(tm.table[ie][ip].t_minus) for ie in range(n_e)] for ip in range(n_proto)]
+            tl_spin = [[np.conj(tm.table[ie][ip].t_minus) for ie in range(n_e)] for ip in proto_map]
 
         tl_path = out_dir / "tmatrix.tl"
         f35_path = out_dir / "fort.35"
@@ -62,13 +70,14 @@ class TarisResult:
             )
 
         clu_path = out_dir / "cluster.clu"
-        io_msspec.write_cluster_clu(
-            clu_path,
-            self.cluster.positions_angstrom,
-            mt.atom_to_proto + 1,
-            symbols=self.cluster.symbols,
-            ipha=1,
-        )
+        if write_cluster:
+            io_msspec.write_cluster_clu(
+                clu_path,
+                self.cluster.positions_angstrom,
+                mt.atom_to_proto + 1,
+                symbols=self.cluster.symbols,
+                ipha=1,
+            )
 
         rad_path = out_dir / "tmatrix.rad"
         f55_path = out_dir / "fort.55"
@@ -144,8 +153,12 @@ class TarisResult:
                     if n_c == 2:
                         arr[ie, 1, :lu] = ent.delta_minus if hasattr(ent, "delta_minus") else ent.delta
             fname = out_dir / f"phases_proto_{ip}_{proto.symbol.strip()}.dat"
-            io_edac.write_phases(fname, k_angs, arr, mode=mode, comp=comp, units="1/A")
+            io_edac.write_phases(fname, k_angs, arr, mode=mode, comp=comp, units="k(A)")
             exported[f"proto_{ip}"] = fname
+        if self.radial is not None and self.spectroscopy.upper() != "LEED":
+            rfile = out_dir / f"rmat_{self.level or 'core'}.dat"
+            io_edac.write_rmat(rfile, k_angs, self.radial.e1, l0=self.radial.l0, units="k(A)")
+            exported["rmat"] = rfile
         return exported
 
     def export_mscd(self, folder: str | pathlib.Path) -> dict[str, pathlib.Path]:
@@ -164,17 +177,19 @@ class TarisResult:
             for ie in range(n_e):
                 ent = tm.table[ie][ip]
                 phases[ie, : ent.lmax_used + 1] = np.real(ent.delta)
+            # Ensure phase shifts vary continuously vs energy without pi branch jumps for MSCD splines
+            if n_e >= 2:
+                for l in range(nl):
+                    phases[:, l] = np.unwrap(2.0 * phases[:, l]) * 0.5
             pfile = out_dir / f"ps_proto_{ip}_{proto.symbol.strip()}.txt"
             io_mscd.write_phase_file(pfile, k_angs, phases, title=f"{proto.symbol.strip()} phase shifts (Taris)")
             exported[f"ps_{ip}"] = pfile
 
         if self.radial is not None and self.spectroscopy.upper() != "LEED":
-            # Magnitude and phase matching MSCD radma convention: R_l * sqrt(k/pi)
-            k_eff = tm.k_eff
             rp1 = np.abs(self.radial.e1[:, 1])
-            pp1 = np.angle(self.radial.e1[:, 1])
+            pp1 = np.unwrap(np.angle(-self.radial.e1[:, 1]))
             rm1 = np.abs(self.radial.e1[:, 0]) if self.radial.l0 >= 1 else None
-            pm1 = np.angle(self.radial.e1[:, 0]) if self.radial.l0 >= 1 else None
+            pm1 = np.unwrap(np.angle(-self.radial.e1[:, 0])) if self.radial.l0 >= 1 else None
             rfile = out_dir / f"rm_{self.level or 'core'}.txt"
             io_mscd.write_radma_file(
                 rfile,

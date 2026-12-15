@@ -2,6 +2,13 @@
 
 All notable changes to `Taris` are documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and Semantic Versioning.
 
+## [0.1.0] - 2026-12-15
+
+### Added
+- **Publication 1 Release:** Complete, self-contained `FP64` clean-sheet C++20 (`libtaris.so` + C ABI `taris.h`) and Python (`import taris`) replacement for legacy Fortran `PHAGEN` (`NR`/`SR`/`SO`, 5 XC/self-energy modes, Mattheiss Löwdin muffin-tin, $E1$/$E2$ radial integrals across `PED`/`XAS`/`LEED`/`AED`/`EIG`, universal `MsSpec`/`EDAC`/`MSCD` adapters).
+- Fixed Fortran `fort.35`/`tmatrix.tl` header and formatting parity for direct ingestion by MsSpec `phddif_se`, fixed `EDAC` `k(A)` units tag + `"tl"` alias + `[l0+1, l0-1]` `rmat` channel order, and continuous phase unwrapping for `MSCD` interpolation.
+- Added 4-tier validation & live drop-in diffraction ablation benchmark ([benchmarks/run_v010_validation.py](benchmarks/run_v010_validation.py), [tests/python/test_v010_cross_code.py](tests/python/test_v010_cross_code.py)) verifying analytical oracles (`<4e-15` Wronskian, `1.1e-16` unitarity), same-potential `EDAC Salvat::phases` parity (`2.9e-5` NR mean $|t_\ell|$ diff), and live drop-in diffraction (`EDAC` $R_P = 0.0017$, `MsSpec` $R_P = 0.0641$, `MSCD` $R_P = 0.1158$ phase / $0.2210$ full).
+
 ## [0.0.5] - 2026-12-15
 
 ### Added

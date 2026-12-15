@@ -1,0 +1,78 @@
+{
+  "taris_version": "0.1.0",
+  "tier1_oracles": {
+    "complex_bessel_wronskian_max_rel_err": 3.33797288401606e-15,
+    "square_well_nr_phase_max_err_rad": 2.9269919821217627e-12,
+    "real_xc_max_unitarity_residual": 1.1102230246251565e-16,
+    "cu_3p_to_d_cooper_dip_at_low_k": 0.006397788472462106,
+    "cu_3p_to_d_peak_at_mid_k": 0.0828378656353209,
+    "passed": true
+  },
+  "tier2_same_potential_edac": {
+    "executed": true,
+    "max_abs_t_diff_sr": 0.049272233894943195,
+    "mean_abs_t_diff_sr": 0.007872755536656948,
+    "max_abs_t_diff_nr": 5.319464154782533e-05,
+    "mean_abs_t_diff_nr": 2.8793754436143685e-05,
+    "l0_taris_sr": [
+      0.41192445433099667,
+      0.216595264817063
+    ],
+    "l0_edac": [
+      0.38203,
+      0.177428
+    ],
+    "l2_taris_sr": [
+      -0.19902407327662813,
+      0.04131773714653041
+    ],
+    "l2_edac": [
+      -0.206205,
+      0.0445007
+    ]
+  },
+  "tier3_4_msspec": {
+    "taris_compute_s": 0.19889236800008803,
+    "tier3_tmatrix_max_argand_diff": 0.038642840099563085,
+    "tier3_tmatrix_mean_argand_diff": 0.028005203278998025,
+    "tier3_fort55_e1_abs_rel_diff": [
+      0.024597201778615255,
+      0.03666055177132439
+    ],
+    "tier4_downstream_diffraction_rfactors": {
+      "R_P": 0.06408546291980707,
+      "R_1": 0.012508334079033954,
+      "R_2": 0.00021403505350424802,
+      "pearson_r": 0.8498446207461977
+    }
+  },
+  "tier3_4_edac": {
+    "executed": true,
+    "taris_compute_s": 0.38488327599952754,
+    "n_theta": 71,
+    "tier4_edac_diffraction_rfactors": {
+      "R_P": 0.0016513262547280456,
+      "R_1": 0.007423088943000605,
+      "R_2": 7.892431929164749e-05,
+      "pearson_r": 0.999703807798534
+    }
+  },
+  "tier3_4_mscd": {
+    "executed": true,
+    "taris_compute_s": 1.6648921730011352,
+    "tier3_k6_phase_mod_pi_mean_diff_rad": 0.6839191916152273,
+    "n_k_points": 68,
+    "tier4_mscd_ps_only_rfactors": {
+      "R_P": 0.11578180999541443,
+      "R_1": 0.04622968123843549,
+      "R_2": 0.005608740256456869,
+      "pearson_r": 0.9718862202438756
+    },
+    "tier4_mscd_diffraction_rfactors": {
+      "R_P": 0.22098077427492727,
+      "R_1": 0.39431005200129116,
+      "R_2": 0.31046364768341717,
+      "pearson_r": 0.7692451980014814
+    }
+  }
+}
