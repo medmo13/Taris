@@ -25,7 +25,7 @@ const char* taris_version_string(void) {
 #ifdef TARIS_VERSION_STRING
     return TARIS_VERSION_STRING;
 #else
-    return "0.1.0";
+    return "0.0.2";
 #endif
 }
 

@@ -6,12 +6,13 @@
 
 ## Agile Release & Publication Philosophy (`1 Version = 1 Idea = 1 Publication`)
 
-Every release of `Taris` from `v1.0.0` onward implements one self-contained scientific milestone validated by analytical oracles and cross-code benchmarks (incrementing the **third** version digit `v1.0.1`..`v1.0.6` per idea-paper, reserving `v2.0.0` for major breaking architectural changes):
+Every milestone of `Taris` follows strict pre-1.0 Agile semantic versioning (see [ROADMAP.md](ROADMAP.md)):
 
-- **`v1.0.0` (Publication 1 — Current Target):** Strict `FP64` clean-sheet C++20/Python replacement matching all legacy `PHAGEN` physical capabilities (`NR`/`SR`/`SO` T-matrices, `Hedin-Lundqvist`/`X-alpha`/`Dirac-Hara` optical potentials, `E1/E2` radial integrals, core-hole relaxation, ionicity, plus drop-in `MsSpec`, `EDAC`, and `MSCD` adapters for 4-tier cross-code benchmarking).
-- **`v1.0.1`–`v1.0.6` & `v2.0.0+` (Future Publications):** Each subsequent acceleration and theoretical advance (2D Chebyshev self-energy, Wronskian core-jumping, spectral $R$-matrix, Morton/FMM + `AVX2` ASM, multi-precision Tensor Cores, Siegel $S$-matrix, DFT volumetric ingestion, full-potential $t_{LL'}$) is intentionally deferred to its own dedicated incremental release and paper, reserving `v2.0.0` strictly for a future major breaking architecture overhaul. See [ROADMAP.md](ROADMAP.md).
+- **`v0.0.1`, `v0.0.2`, ... (Paper 1 Dev Sprints):** Third-digit increments building the clean-sheet `FP64` `PHAGEN` replacement neck-and-neck (`NR`/`SR`/`SO`, `HL`/`X-alpha`/`DH`, `E1/E2`, `MsSpec`/`EDAC`/`MSCD` adapters).
+- **`v0.1.0` (Publication 1):** Complete clean-sheet `PHAGEN` replacement & 4-tier cross-code benchmark.
+- **`v0.2.0`–`v0.7.0` (Future Publications):** Each subsequent idea and standalone paper increments the **middle** digit (`0.x.y`), with **`v1.0.0`** held strictly until explicitly approved by the author.
 
-## Quick Build & Test (`v0.1.0`)
+## Quick Build & Test (`v0.0.2`)
 
 ```bash
 cmake -B build -G Ninja
