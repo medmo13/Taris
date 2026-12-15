@@ -2,7 +2,7 @@
 
 ## Phase 1: `v1.0.0` — Clean-Sheet `FP64` PHAGEN Replacement (Paper 1)
 
-Strict rule: zero Fortran, zero copied legacy code, strict `FP64` only. Hold back all `v2.0+` algorithmic/SIMD/GPU/low-precision advances for their own standalone versions and papers.
+Strict rule: zero Fortran, zero copied legacy code, strict `FP64` only. Hold back all post-`v1.0.0` (`v1.0.1+`) algorithmic/SIMD/GPU/low-precision advances for their own standalone releases and papers.
 
 | Version | Sprint Scope | Verification Gate |
 |---|---|---|
@@ -20,11 +20,14 @@ Strict rule: zero Fortran, zero copied legacy code, strict `FP64` only. Hold bac
 3. **Tier 3 (Full-Pipeline Cross-Code Matrix):** Compare $t_\ell$ and radial integrals across `PHAGEN`, `EDAC`, and `MSCD` over `Z=1..92`, `20..1500 eV`, `NR/SR/SO`, and `1s/2p/3d/4f`.
 4. **Tier 4 (Drop-In Injection Ablation):** Feed `Taris` outputs directly into `MsSpec` (`fort.35`/`fort.55`), `EDAC` (`phases` + radial matrix elements), and `MSCD` (`ps*.txt`/`rm*.txt`) to measure downstream Pendry $R_P, R_1, R_2$ sensitivity across 1D scans and 2D stereograms.
 
-## Future Agile Releases (`v2.0.0+` — 1 Idea = 1 Publication)
+## Incremental Idea Releases (`v1.0.1+` — 1 Patch Version = 1 Idea = 1 Publication)
 
-- **`v2.0.0` (Paper 2):** Analytic-singularity extraction + 2D Chebyshev/Minimax $\Sigma_{\mathrm{HL}}$ self-energy.
-- **`v3.0.0` (Paper 3):** Core-shift invariance & Wronskian distorted-wave "core-jumping".
-- **`v4.0.0` (Paper 4):** Centrifugally-deflated Riccati–Möbius & Wigner–Eisenbud spectral $R$-matrix.
-- **`v5.0.0` (Paper 5):** $O(N)$ Morton/Barnes–Hut FMM, hybrid P+E work-stealing, & surgical `x86-64 AVX2+FMA3` ASM kernels.
-- **`v6.0.0` (Paper 6):** Perturbation-split multi-precision (`FP64`/`df64`/`FP32`/`TF32`/`BF16`/`FP16`) & GPU Tensor Cores.
-- **`v7.0.0+` (Papers 7+):** Siegel $S$-matrix, volumetric DFT (`CHGCAR`/`.cube`), full-potential $t_{LL'}$, adjoint $\partial t/\partial \mathbf{R}_i$, and evolved non-KKR multiple-scattering solvers.
+Following semantic versioning, `v1.0.0` establishes the stable public `Taris` API and physical baseline; subsequent compatible idea-papers increment the **third** version digit (`v1.0.1`, `v1.0.2`, ...), reserving `v2.0.0` strictly for a future major breaking architectural overhaul:
+
+- **`v1.0.1` (Paper 2):** Analytic-singularity extraction + 2D Chebyshev/Minimax $\Sigma_{\mathrm{HL}}$ self-energy.
+- **`v1.0.2` (Paper 3):** Core-shift invariance & Wronskian distorted-wave "core-jumping".
+- **`v1.0.3` (Paper 4):** Centrifugally-deflated Riccati–Möbius & Wigner–Eisenbud spectral $R$-matrix.
+- **`v1.0.4` (Paper 5):** $O(N)$ Morton/Barnes–Hut FMM, hybrid P+E work-stealing, & surgical `x86-64 AVX2+FMA3` ASM kernels.
+- **`v1.0.5` (Paper 6):** Perturbation-split multi-precision (`FP64`/`df64`/`FP32`/`TF32`/`BF16`/`FP16`) & GPU Tensor Cores.
+- **`v1.0.6` (Paper 7):** Siegel $S$-matrix, volumetric DFT (`CHGCAR`/`.cube`), full-potential $t_{LL'}$, & adjoint $\partial t/\partial \mathbf{R}_i$.
+- **`v2.0.0+` (Major Breaking Overhaul):** Unified non-KKR Engine 2 / full-potential cluster architecture redesign.
