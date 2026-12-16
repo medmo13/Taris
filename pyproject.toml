@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "taris"
 version = "0.1.3"
-description = "Clean-sheet C++20/Python scattering T-matrix, phase-shift, and radial integral engine"
+description = "Relativistic C++20, CUDA, and Python scattering T-matrix, optical self-energy, and radial integral engine"
 readme = "README.md"
 license = {text = "GPL-3.0-or-later"}
 requires-python = ">=3.10"

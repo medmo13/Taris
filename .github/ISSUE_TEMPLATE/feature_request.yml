@@ -1,0 +1,17 @@
+name: Feature Request
+description: Suggest a physical model, spectroscopy mode, or API improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Motivation & Physics/API Use Case
+      description: What spectroscopy workflow or physical model would this enable?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Interface or Specification
+      description: Optional API sketch, equations, or reference baselines.

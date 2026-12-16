@@ -1,7 +1,7 @@
 {
-  "title": "Taris: Clean-Sheet Relativistic Scattering T-Matrix, Radial Integral, and Self-Energy Engine",
+  "title": "Taris: Relativistic Scattering T-Matrix, Optical Self-Energy, and Radial Integral Engine",
   "version": "0.1.3",
-  "description": "Clean-sheet C++20, CUDA, and Python engine built from first principles for electron and X-ray spectroscopies (PED, XAS/EXAFS, LEED, AED).",
+  "description": "C++20, CUDA, and Python engine for relativistic single-site scattering t-matrices, optical self-energies, and core-level radial matrix elements in electron and X-ray spectroscopies (PED, XAS/EXAFS, LEED, AED).",
   "license": "GPL-3.0-or-later",
   "upload_type": "software",
   "creators": [

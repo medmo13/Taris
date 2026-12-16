@@ -19,12 +19,30 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build g++
-          python3 -m pip install --upgrade numpy
-      - name: Configure and build C++20 core
+          python3 -m pip install --upgrade pip numpy mpmath
+      - name: Configure and build C++20 core (CPU/OpenMP)
         run: |
-          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DTARIS_ENABLE_CUDA=OFF
           cmake --build build
       - name: Run CTest C++ tests
         run: ctest --test-dir build --output-on-failure
-      - name: Run Python unit tests
+      - name: Run Python unit & hardening tests
         run: PYTHONPATH=python python3 -m unittest discover -s tests/python -v
+
+  sanitizers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++
+      - name: Build with ASan + UBSan
+        run: |
+          cmake -S . -B build_asan -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DTARIS_ENABLE_CUDA=OFF \
+            -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined" \
+            -DCMAKE_SHARED_LINKER_FLAGS="-fsanitize=address,undefined"
+          cmake --build build_asan
+      - name: Run CTest under ASan + UBSan
+        run: ctest --test-dir build_asan --output-on-failure

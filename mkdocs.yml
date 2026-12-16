@@ -1,0 +1,64 @@
+site_name: Taris
+site_url: https://medmo13.github.io/Taris/
+site_description: Relativistic scattering t-matrix, optical self-energy, and radial integral engine for electron and X-ray spectroscopies
+repo_name: medmo13/Taris
+repo_url: https://github.com/medmo13/Taris
+edit_uri: edit/main/docs/
+copyright: Copyright &copy; 2026 Mohammed Benaissa — GPL-3.0-or-later
+
+exclude_docs: |
+  Taris_v011_Scientific_Verification_Report/
+
+theme:
+  name: material
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: cyan
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: cyan
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+    - search.suggest
+    - search.highlight
+
+markdown_extensions:
+  - admonition
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.arithmatex:
+      generic: true
+  - tables
+  - toc:
+      permalink: true
+
+extra_javascript:
+  - javascripts/mathjax.js
+  - https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js
+
+nav:
+  - Home: index.md
+  - Getting Started:
+      - Installation: installation.md
+      - Quickstart: quickstart.md
+  - User Guide:
+      - Physics & Optical Potentials: physics.md
+      - GPU Acceleration & Precision: gpu.md
+      - External Solver Adapters: adapters.md
+  - Reference:
+      - API & ABI Reference: api.md
+      - Verification & Testing: verification.md

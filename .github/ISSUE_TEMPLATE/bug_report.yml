@@ -1,0 +1,28 @@
+name: Bug Report
+description: Report a numerical issue, crash, or unexpected behavior in Taris
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: Clear summary of what happened and what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal Reproducible Example
+      description: Cluster coordinates, elements, Calculator parameters, and energy grid.
+      render: python
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      description: OS, compiler version, Python/NumPy version, and CUDA/GPU (if used).
+      placeholder: "Ubuntu 24.04, g++ 13.3, Python 3.12, CPU-only"
+    validations:
+      required: true
