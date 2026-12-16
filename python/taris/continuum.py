@@ -10,7 +10,7 @@ from typing import Sequence
 import numpy as np
 
 from ._lib import C_TarisTelemetry, get_lib
-from .constants import EV_TO_RY
+from .constants import BOHR_TO_ANGSTROM, ANGSTROM_TO_BOHR, EV_TO_RY
 from .muffintin import MuffinTinResult, parse_backend, parse_precision
 
 
@@ -124,6 +124,15 @@ class TMatrixResult:
     def get_t(self, energy_idx: int, proto_idx: int) -> np.ndarray:
         return self.table[energy_idx][proto_idx].t
 
+    @property
+    def imfp_angstrom(self) -> np.ndarray:
+        """Derived inelastic mean free path lambda(E) = 1 / (2 Im k_eff) in Angstroms."""
+        kim = np.imag(self.k_eff)
+        out = np.full(kim.shape, np.inf, dtype=np.float64)
+        mask = kim > 1e-15
+        out[mask] = (0.5 / kim[mask]) * BOHR_TO_ANGSTROM
+        return out
+
     def __del__(self) -> None:
         handle = getattr(self, "_handle", None)
         if handle:
@@ -145,6 +154,7 @@ def compute_tmatrix(
     gamma_ev: float = 0.0,
     backend: str | int = "cpu",
     precision: str | int = "fp64",
+    imfp_override_angstrom: Sequence[float] | np.ndarray | None = None,
 ) -> TMatrixResult:
     """Compute complex scattering t-matrices in canonical e^{+ikr} convention (CPU OpenMP or CUDA sm_86)."""
     if not mt._handle:
@@ -158,7 +168,14 @@ def compute_tmatrix(
     prec_enum = parse_precision(precision)
     tel = C_TarisTelemetry()
     err = ctypes.c_int(0)
-    handle = lib.taris_compute_tmatrix_ex(
+    imfp_ptr = ctypes.POINTER(ctypes.c_double)()
+    if imfp_override_angstrom is not None:
+        imfp_a = np.ascontiguousarray(imfp_override_angstrom, dtype=np.float64)
+        if imfp_a.shape != e_ev.shape:
+            raise ValueError(f"imfp_override_angstrom shape {imfp_a.shape} != energies shape {e_ev.shape}")
+        imfp_bohr = np.ascontiguousarray(imfp_a * ANGSTROM_TO_BOHR, dtype=np.float64)
+        imfp_ptr = imfp_bohr.ctypes.data_as(ctypes.POINTER(ctypes.c_double))
+    handle = lib.taris_compute_tmatrix_imfp(
         ctypes.c_void_p(mt._handle),
         e_ry.size,
         e_ry.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
@@ -168,13 +185,14 @@ def compute_tmatrix(
         int(max_tl),
         float(tl_threshold),
         float(gamma_ev) * EV_TO_RY,
+        imfp_ptr,
         int(be_enum),
         int(prec_enum),
         ctypes.byref(tel),
         ctypes.byref(err),
     )
     if err.value != 0 or not handle:
-        raise RuntimeError(f"taris_compute_tmatrix_ex failed with code {err.value}")
+        raise RuntimeError(f"taris_compute_tmatrix_imfp failed with code {err.value}")
 
     n_e = int(lib.taris_tmat_n_energies(ctypes.c_void_p(handle)))
     n_p = int(lib.taris_tmat_n_prototypes(ctypes.c_void_p(handle)))

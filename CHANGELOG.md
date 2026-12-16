@@ -2,6 +2,26 @@
 
 All notable changes to `Taris` are documented in this file following [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and Semantic Versioning.
 
+## [0.1.3] - 2026-12-16
+
+### Added
+- **Built-in Empirical IMFP & Custom Optical Damping (`imfp="tpp2m"` / custom $\lambda(E)$):** Added `imfp` and `imfp_params` options to `taris.Calculator`, C ABI `taris_compute_tmatrix_imfp`, C++20 continuum solver, and CUDA `sm_86` `eval_vopt_kernel`, keeping $\mathrm{Re}\,\Sigma_{\mathrm{xc}}(E)$ from the selected `xc` model while inverting $\lambda(E) = (2\,\mathrm{Im}\,k_{\mathrm{eff}})^{-1}$ to $\mathrm{Im}\,\Sigma(E)$ (verified to $3.55\times 10^{-15}\;\text{\AA}$ on Cu with zero $\mathrm{Re}\,V_0$ perturbation).
+- Built-in TPP-2M parameter library (`taris.imfp.TPP2M_MATERIALS`, 16 materials) plus custom scalar/array/callable $\lambda(E)$ support in `taris.imfp`.
+- Publication 1 (`paper/pub1_cpc/`) updated cleanly for `v0.1.3` with Fig. 4(c) showing native Hedin--Lundqvist vs.\ built-in `imfp="tpp2m"` and `Cu(111) 3p` ARPEFS check.
+
+### Fixed
+- Corrected Cu TPP-2M plasmon energy ($E_p = 35.89\;\mathrm{eV}$, $N_v=11$) in the validation suite.
+
+## [0.1.2] - 2026-12-15
+
+### Added
+- **Consumer-GPU CUDA (`sm_86`) Backend:** Perturbation-split Mattheiss overlap (`V_at^FP64 + W*B`) across `gpu_fp64`, `gpu_fp32`, `gpu_mixed` (TF32), and `gpu_tensor_fp16` with automatic double-precision promotion for centrifugal channels $\ell > 14$ and live accuracy/VRAM telemetry.
+
+## [0.1.1] - 2026-12-15
+
+### Added
+- Six analytical and Method of Manufactured Solutions (MMS) oracles (empirical $\mathcal{O}(h^{4.02})$ RK4 convergence), OpenMP CPU parallelization, FEFF6L backscattering parity benchmark, and publication figure/CSV sidecar pipeline.
+
 ## [0.1.0] - 2026-12-15
 
 ### Added

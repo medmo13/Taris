@@ -729,8 +729,9 @@ muffin-tin
 
 
 def _tpp2m_cu_imfp_angstrom(energies_ev: np.ndarray) -> np.ndarray:
-    """Analytical Tanuma-Powell-Penn (TPP-2M) inelastic mean free path for Cu (rho=8.96, Nv=11, Ep=19.3, Eg=0)."""
-    rho, nv, ep, eg = 8.96, 11.0, 19.3, 0.0
+    """Analytical Tanuma-Powell-Penn (TPP-2M) inelastic mean free path for Cu (rho=8.96, Nv=11, M=63.546, Eg=0)."""
+    rho, nv, mol_wt, eg = 8.96, 11.0, 63.546, 0.0
+    ep = 28.816 * math.sqrt(nv * rho / mol_wt)  # 35.89 eV free-electron plasmon parameter
     beta = -0.10 + 0.944 / math.sqrt(ep * ep + eg * eg) + 0.069 * (rho ** 0.1)
     gamma = 0.191 / math.sqrt(rho)
     u = (ep * ep) / 829.4

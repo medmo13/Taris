@@ -22,3 +22,8 @@ tmp/
 fort.*
 tmatrix.*
 cluster.clu
+
+# Manuscripts / publications (never tracked in code repo)
+paper/
+manuscript/
+article/

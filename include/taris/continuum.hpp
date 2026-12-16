@@ -27,6 +27,8 @@ struct ContinuumOptions {
     int max_tl = 40;
     double tl_threshold = 1e-4;
     double gamma_ry = 0.0;
+    /* Optional per-energy target inelastic mean free path (Bohr, >0 overrides Im Sigma). */
+    std::vector<double> imfp_override_bohr;
 };
 
 struct EnergyChannelResult {
@@ -64,6 +66,12 @@ struct TMatrixSolution {
     int n_energies = 0;
     int n_prototypes = 0;
 };
+
+double imfp_bohr_to_vim_ry(
+    double e_tot_ry,
+    double v0_re_ry,
+    double imfp_bohr,
+    RelativisticMode mode);
 
 int choose_energy_lmax(
     const mt::PrototypePotential& proto,

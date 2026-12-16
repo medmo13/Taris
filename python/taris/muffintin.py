@@ -117,10 +117,16 @@ class Cluster:
         self.symbols = [str(s) for s in self.symbols]
         self.positions_angstrom = np.ascontiguousarray(self.positions_angstrom, dtype=np.float64)
         n = len(self.symbols)
+        if n == 0:
+            raise ValueError("Cluster must contain at least one atom.")
         if self.positions_angstrom.shape != (n, 3):
             raise ValueError(
                 f"Expected positions shape ({n}, 3), got {self.positions_angstrom.shape}"
             )
+        if not np.all(np.isfinite(self.positions_angstrom)):
+            raise ValueError("Cluster atomic positions must be finite.")
+        if n >= 2 and np.unique(np.round(self.positions_angstrom, 5), axis=0).shape[0] < n:
+            raise ValueError("Duplicate or overlapping atomic positions detected.")
         if not (0 <= self.absorber_index < n):
             raise ValueError(f"absorber_index={self.absorber_index} out of bounds for n={n}")
 

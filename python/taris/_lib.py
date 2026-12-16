@@ -442,6 +442,25 @@ def _load_lib() -> ctypes.CDLL:
     ]
     lib.taris_compute_tmatrix_ex.restype = c_void_p
 
+    # v0.1.3 Empirical IMFP override Continuum binding
+    lib.taris_compute_tmatrix_imfp.argtypes = [
+        c_void_p,
+        ctypes.c_size_t,
+        c_dbl_p,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_double,
+        ctypes.c_double,
+        c_dbl_p,
+        ctypes.c_int,
+        ctypes.c_int,
+        c_tel_p,
+        c_int_p,
+    ]
+    lib.taris_compute_tmatrix_imfp.restype = c_void_p
+
     return lib
 
 

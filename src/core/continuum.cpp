@@ -405,6 +405,38 @@ int choose_energy_lmax(
     return std::clamp(kr_int + 8, 4, cap);
 }
 
+double imfp_bohr_to_vim_ry(
+    double e_tot_ry,
+    double v0_re_ry,
+    double imfp_bohr,
+    RelativisticMode mode) {
+    if (imfp_bohr <= 0.0) return 0.0;
+    const double k2_target = 0.5 / imfp_bohr;
+    const double e_delta = e_tot_ry - v0_re_ry;
+    const double k1_nr = std::sqrt(std::max(1e-16, e_delta + k2_target * k2_target));
+    double v_im = 2.0 * k1_nr * k2_target;
+    if (mode == RelativisticMode::NR) {
+        return v_im;
+    }
+    const double c_au = TARIS_SPEED_OF_LIGHT_AU;
+    const double inv_2c2 = 1.0 / (2.0 * c_au * c_au);
+    const double inv_4c2 = 0.5 * inv_2c2;
+    v_im /= std::max(1.0, 1.0 + std::max(0.0, e_delta) * inv_2c2);
+    for (int it = 0; it < 6; ++it) {
+        const cd de(e_delta, v_im);
+        const cd k2 = de * (1.0 + de * inv_4c2);
+        cd k = std::sqrt(k2);
+        if (k.imag() < 0.0) k = -k;
+        const double f = k.imag() - k2_target;
+        if (std::abs(f) <= 1e-15 * std::max(1.0, k2_target)) break;
+        const cd dk_dv = cd(0.0, 1.0) * (1.0 + de * inv_2c2) / (2.0 * k);
+        const double df = dk_dv.imag();
+        if (std::abs(df) < 1e-30) break;
+        v_im = std::max(0.0, v_im - f / df);
+    }
+    return v_im;
+}
+
 PrototypeEnergyScattering solve_prototype_continuum(
     const mt::MuffinTinModel& mt,
     int proto_idx,
@@ -423,6 +455,25 @@ PrototypeEnergyScattering solve_prototype_continuum(
     }
     const size_t i_eval_max = std::min(nr, i_mt + 3);
 
+    double v0_re_xc = 0.0, v0_im_xc = 0.0;
+    mt::eval_exchange_correlation(mt.xc, mt.rs_int, e_kin_ry, mt.alpha_xalpha, &v0_re_xc, &v0_im_xc);
+    double vx_static = 0.0;
+    mt::eval_exchange_correlation(mt::XcType::XAlphaReal, mt.rs_int, 0.0, mt.alpha_xalpha, &vx_static, nullptr);
+
+    const double v0_re_val = (mt.v_cons_ry - vx_static) + v0_re_xc;
+    const double e_tot_val = e_kin_ry + mt.ef_tr_ry;
+    const bool use_imfp_override =
+        (energy_idx >= 0) &&
+        (static_cast<size_t>(energy_idx) < opt.imfp_override_bohr.size()) &&
+        (opt.imfp_override_bohr[static_cast<size_t>(energy_idx)] > 0.0);
+    double v_im_total_ry = gamma + v0_im_xc;
+    double v_im_override_ry = -1.0;
+    if (use_imfp_override) {
+        v_im_total_ry = imfp_bohr_to_vim_ry(
+            e_tot_val, v0_re_val, opt.imfp_override_bohr[static_cast<size_t>(energy_idx)], opt.mode);
+        v_im_override_ry = v_im_total_ry;
+    }
+
     /* Evaluate optical potential V_opt(r) = V_re(r) - i * |V_im(r)| (e^{+ikr} absorption) */
     std::vector<cd> v_ry(nr, cd(0.0, 0.0));
     std::vector<cd> v_ha(nr, cd(0.0, 0.0));
@@ -432,20 +483,16 @@ PrototypeEnergyScattering solve_prototype_continuum(
         const double rs_i = std::cbrt(3.0 / (4.0 * kPi * rho_i));
         double vxc_re = 0.0, vxc_im = 0.0;
         mt::eval_exchange_correlation(mt.xc, rs_i, e_kin_ry, mt.alpha_xalpha, &vxc_re, &vxc_im);
-        v_ry[i] = cd(proto.v_coul_ry[i] + vxc_re, -(gamma + vxc_im));
+        const double im_mag = use_imfp_override ? v_im_override_ry : (gamma + vxc_im);
+        v_ry[i] = cd(proto.v_coul_ry[i] + vxc_re, -im_mag);
         v_ha[i] = 0.5 * v_ry[i];
     }
 
-    double v0_re_xc = 0.0, v0_im_xc = 0.0;
-    mt::eval_exchange_correlation(mt.xc, mt.rs_int, e_kin_ry, mt.alpha_xalpha, &v0_re_xc, &v0_im_xc);
-    double vx_static = 0.0;
-    mt::eval_exchange_correlation(mt::XcType::XAlphaReal, mt.rs_int, 0.0, mt.alpha_xalpha, &vx_static, nullptr);
-
-    const cd v0_ry((mt.v_cons_ry - vx_static) + v0_re_xc, -(gamma + v0_im_xc));
+    const cd v0_ry(v0_re_val, -v_im_total_ry);
     const cd v0_ha = 0.5 * v0_ry;
 
     /* Internal energy relative to muffin-tin crystal reference */
-    const cd e_tot_ry(e_kin_ry + mt.ef_tr_ry, 0.0);
+    const cd e_tot_ry(e_tot_val, 0.0);
     const cd e_tot_ha = 0.5 * e_tot_ry;
     const cd de_ry = e_tot_ry - v0_ry;
 
@@ -685,7 +732,11 @@ TMatrixSolution compute_tmatrix_ex(
     }
     sol.max_l_global = global_l;
     if (out_max_unitarity_err) {
-        const bool is_real_pot = (opt.gamma_ry <= 0.0) && (
+        bool has_imfp_override = false;
+        for (double lam : opt.imfp_override_bohr) {
+            if (lam > 0.0) { has_imfp_override = true; break; }
+        }
+        const bool is_real_pot = (!has_imfp_override) && (opt.gamma_ry <= 0.0) && (
             mt.xc == mt::XcType::XAlphaReal ||
             mt.xc == mt::XcType::DiracHaraReal ||
             mt.xc == mt::XcType::HedinLundqvistReal);

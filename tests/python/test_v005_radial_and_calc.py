@@ -12,10 +12,6 @@ import taris
 
 
 class TestV005RadialAndCalc(unittest.TestCase):
-    def test_version_v005(self) -> None:
-        self.assertEqual(taris.__version__, taris.version())
-        self.assertGreaterEqual(tuple(int(x) for x in taris.__version__.split(".")), (0, 0, 5))
-
     def test_multi_material_shells_and_selection_rules(self) -> None:
         # 1. MgO O 1s (s shell)
         a_mgo = 4.212

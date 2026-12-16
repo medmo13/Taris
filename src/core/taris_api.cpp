@@ -448,6 +448,26 @@ taris_tmat_t* taris_compute_tmatrix_ex(
     int precision,
     taris_telemetry_t* out_tel,
     int* out_err) {
+    return taris_compute_tmatrix_imfp(
+        mt, n_energies, energies_ry, rel_mode, lmax_mode, imposed_lmax,
+        max_tl, tl_threshold, gamma_ry, nullptr, backend, precision, out_tel, out_err);
+}
+
+taris_tmat_t* taris_compute_tmatrix_imfp(
+    const taris_mt_t* mt,
+    size_t n_energies,
+    const double* energies_ry,
+    int rel_mode,
+    int lmax_mode,
+    int imposed_lmax,
+    int max_tl,
+    double tl_threshold,
+    double gamma_ry,
+    const double* imfp_override_bohr,
+    int backend,
+    int precision,
+    taris_telemetry_t* out_tel,
+    int* out_err) {
     if (out_tel) std::memset(out_tel, 0, sizeof(*out_tel));
     if (!mt || n_energies == 0 || !energies_ry) {
         if (out_err) *out_err = 1;
@@ -460,6 +480,9 @@ taris_tmat_t* taris_compute_tmatrix_ex(
     opt.max_tl = max_tl;
     opt.tl_threshold = tl_threshold;
     opt.gamma_ry = gamma_ry;
+    if (imfp_override_bohr) {
+        opt.imfp_override_bohr.assign(imfp_override_bohr, imfp_override_bohr + n_energies);
+    }
 
     std::vector<double> e_vec(energies_ry, energies_ry + n_energies);
     int err = 0;

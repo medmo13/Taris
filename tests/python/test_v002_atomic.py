@@ -1,4 +1,4 @@
-"""Sprint 2 (v0.2.0) verification tests: Dirac-Slater atomic SCF, core holes, ionicity, SO splittings."""
+"""Sprint 2 (v0.0.2) verification tests: Dirac-Slater atomic SCF, core holes, ionicity, SO splittings."""
 
 from __future__ import annotations
 

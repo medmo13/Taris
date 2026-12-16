@@ -462,6 +462,26 @@ taris_tmat_t* taris_compute_tmatrix_ex(
     taris_telemetry_t* out_tel,
     int* out_err);
 
+/**
+ * Compute cluster scattering t-matrices with optional empirical IMFP override
+ * (`imfp_override_bohr` length `n_energies`; values <= 0 use native xc+gamma).
+ */
+taris_tmat_t* taris_compute_tmatrix_imfp(
+    const taris_mt_t* mt,
+    size_t n_energies,
+    const double* energies_ry,
+    int rel_mode,
+    int lmax_mode,
+    int imposed_lmax,
+    int max_tl,
+    double tl_threshold,
+    double gamma_ry,
+    const double* imfp_override_bohr,
+    int backend,
+    int precision,
+    taris_telemetry_t* out_tel,
+    int* out_err);
+
 #ifdef __cplusplus
 }
 #endif

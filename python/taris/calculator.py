@@ -4,17 +4,18 @@ from __future__ import annotations
 
 import pathlib
 from dataclasses import dataclass, field
-from typing import Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 import numpy as np
 
 from .constants import BOHR_TO_ANGSTROM, EV_TO_RY
-from .continuum import TMatrixResult, compute_tmatrix
+from .continuum import TMatrixResult, compute_tmatrix, parse_lmax_mode, parse_relativity
+from .imfp import resolve_imfp_angstrom
 from .io import edac as io_edac
 from .io import mscd as io_mscd
 from .io import msspec as io_msspec
-from .muffintin import Cluster, MuffinTinResult, build_muffintin
-from .radial import RadialIntegralsResult, compute_radial_integrals
+from .muffintin import Cluster, MuffinTinResult, build_muffintin, parse_backend, parse_precision, parse_xc_mode
+from .radial import RadialIntegralsResult, compute_radial_integrals, parse_spectroscopy
 
 
 @dataclass
@@ -223,7 +224,15 @@ class Calculator:
         alpha_xalpha: float = 2.0 / 3.0,
         backend: str = "cpu",
         precision: str = "fp64",
+        imfp: str | float | Sequence[float] | Callable[[np.ndarray], np.ndarray] | None = None,
+        imfp_params: Mapping[str, Any] | None = None,
     ) -> None:
+        parse_spectroscopy(spectroscopy)
+        parse_xc_mode(xc)
+        parse_relativity(relativity)
+        parse_lmax_mode(lmax_mode)
+        parse_backend(backend)
+        parse_precision(precision)
         self.spectroscopy = spectroscopy
         self.xc = xc
         self.relativity = relativity
@@ -237,6 +246,8 @@ class Calculator:
         self.alpha_xalpha = alpha_xalpha
         self.backend = backend
         self.precision = precision
+        self.imfp = imfp
+        self.imfp_params = imfp_params
 
     def calculate(
         self,
@@ -248,6 +259,13 @@ class Calculator:
             energies_ev = np.array([float(kinetic_energy)], dtype=np.float64)
         else:
             energies_ev = np.asarray(kinetic_energy, dtype=np.float64)
+        if (
+            energies_ev.ndim != 1
+            or energies_ev.size == 0
+            or not np.all(np.isfinite(energies_ev))
+            or np.any(energies_ev <= 0.0)
+        ):
+            raise ValueError("kinetic_energy must contain finite positive values in eV.")
 
         spec_up = self.spectroscopy.strip().upper()
         hole_label = None if spec_up == "LEED" else level
@@ -279,6 +297,9 @@ class Calculator:
             backend=self.backend,
             precision=self.precision,
         )
+        imfp_override = resolve_imfp_angstrom(
+            self.imfp, energies_ev, cl.symbols, imfp_params=self.imfp_params
+        )
         tm = compute_tmatrix(
             mt,
             energies_ev=energies_ev,
@@ -290,6 +311,7 @@ class Calculator:
             gamma_ev=self.gamma_ev,
             backend=self.backend,
             precision=self.precision,
+            imfp_override_angstrom=imfp_override,
         )
 
         abs_proto = int(mt.atom_to_proto[cl.absorber_index])

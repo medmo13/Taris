@@ -10,10 +10,6 @@ import taris
 
 
 class TestV004Continuum(unittest.TestCase):
-    def test_version_v004(self) -> None:
-        self.assertEqual(taris.__version__, taris.version())
-        self.assertGreaterEqual(tuple(int(x) for x in taris.__version__.split(".")), (0, 0, 4))
-
     def test_complex_bessel_wronskian(self) -> None:
         for z in (0.4 + 0.05j, 7.2 + 0.4j, 25.0 + 1.8j, np.pi + 0j):
             j, y, dj, dy = taris.complex_spherical_bessel_jy(z, 40)

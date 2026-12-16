@@ -52,10 +52,11 @@ from .radial import (
     SpectroscopyType,
     compute_radial_integrals,
 )
+from .imfp import TPP2M_MATERIALS, tpp2m_imfp_angstrom
 from .calculator import Calculator, TarisResult
 from . import io
 
-__version__ = "0.1.2"
+__version__ = "0.1.3"
 
 __all__ = [
     "__version__",
@@ -101,6 +102,8 @@ __all__ = [
     "SpectroscopyType",
     "RadialIntegralsResult",
     "compute_radial_integrals",
+    "TPP2M_MATERIALS",
+    "tpp2m_imfp_angstrom",
     "Calculator",
     "TarisResult",
     "io",

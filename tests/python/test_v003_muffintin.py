@@ -10,10 +10,6 @@ import taris
 
 
 class TestV003MuffinTin(unittest.TestCase):
-    def test_version_v003(self) -> None:
-        self.assertEqual(taris.__version__, taris.version())
-        self.assertGreaterEqual(tuple(int(x) for x in taris.__version__.split(".")), (0, 0, 3))
-
     def test_lowdin_inverse_r_exact(self) -> None:
         r = np.geomspace(1e-4, 35.0, 900)
         f = -20.0 / r

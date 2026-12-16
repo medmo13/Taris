@@ -609,6 +609,7 @@ __global__ void eval_vopt_kernel(
     T alpha_xalpha,
     T gamma_ry,
     const double* energies_ry,
+    const double* imfp_vim_ry,    /* [n_e], <0 means native xc+gamma */
     const int* proto_i_eval_max,
     const double* proto_r,        /* [n_proto * nr] */
     const double* proto_rho_rad,  /* [n_proto * nr] */
@@ -655,8 +656,9 @@ __global__ void eval_vopt_kernel(
         dev_eval_hl(rs_i, e_kin, true, true, &vxc_re, &vxc_im);
     }
 
+    const double vim_ov = imfp_vim_ry ? imfp_vim_ry[ie] : -1.0;
     out_v_re_ry[tid] = proto_vcoul_ry[p_off] + static_cast<double>(vxc_re);
-    out_v_im_mag_ry[tid] = static_cast<double>(gamma_ry + vxc_im);
+    out_v_im_mag_ry[tid] = (vim_ov >= 0.0) ? vim_ov : static_cast<double>(gamma_ry + vxc_im);
 }
 
 /* =========================================================================
@@ -1685,18 +1687,29 @@ int compute_tmatrix_gpu(
     const double c_au = TARIS_SPEED_OF_LIGHT_AU;
 
     std::vector<cd> v0_ry_vec(n_e), k_eff_vec(n_e);
-    std::vector<double> v0_ha_re(n_e), v0_ha_im(n_e);
+    std::vector<double> v0_ha_re(n_e), v0_ha_im(n_e), imfp_vim_ry(n_e, -1.0);
+    bool has_imfp_override = false;
 
     for (int ie = 0; ie < n_e; ++ie) {
         double v0_re_xc = 0.0, v0_im_xc = 0.0;
         mt::eval_exchange_correlation(mt.xc, mt.rs_int, energies_ry[ie], mt.alpha_xalpha, &v0_re_xc, &v0_im_xc);
-        const cd v0_ry((mt.v_cons_ry - vx_static) + v0_re_xc, -(gamma + v0_im_xc));
+        const double v0_re_val = (mt.v_cons_ry - vx_static) + v0_re_xc;
+        const double e_tot_val = energies_ry[ie] + mt.ef_tr_ry;
+        double vim_total = gamma + v0_im_xc;
+        if (static_cast<size_t>(ie) < opt.imfp_override_bohr.size() &&
+            opt.imfp_override_bohr[static_cast<size_t>(ie)] > 0.0) {
+            vim_total = cont::imfp_bohr_to_vim_ry(
+                e_tot_val, v0_re_val, opt.imfp_override_bohr[static_cast<size_t>(ie)], opt.mode);
+            imfp_vim_ry[ie] = vim_total;
+            has_imfp_override = true;
+        }
+        const cd v0_ry(v0_re_val, -vim_total);
         v0_ry_vec[ie] = v0_ry;
         out_sol.v0_ry_per_energy[ie] = v0_ry;
         v0_ha_re[ie] = 0.5 * v0_ry.real();
         v0_ha_im[ie] = 0.5 * v0_ry.imag();
 
-        const cd e_tot_ry(energies_ry[ie] + mt.ef_tr_ry, 0.0);
+        const cd e_tot_ry(e_tot_val, 0.0);
         const cd de_ry = e_tot_ry - v0_ry;
         cd k2 = de_ry;
         if (opt.mode != cont::RelativisticMode::NR) {
@@ -1791,7 +1804,7 @@ int compute_tmatrix_gpu(
     int *d_proto_z = nullptr, *d_proto_imt = nullptr, *d_proto_ieval = nullptr;
     double *d_proto_rmt = nullptr, *d_proto_h = nullptr;
     double *d_proto_r = nullptr, *d_proto_rho = nullptr, *d_proto_vcoul = nullptr;
-    double *d_energies = nullptr, *d_v0_re = nullptr, *d_v0_im = nullptr;
+    double *d_energies = nullptr, *d_imfp_vim = nullptr, *d_v0_re = nullptr, *d_v0_im = nullptr;
     double *d_vre = nullptr, *d_vim = nullptr;
 
     vt.alloc(&d_proto_z, n_p);
@@ -1803,6 +1816,7 @@ int compute_tmatrix_gpu(
     vt.alloc(&d_proto_rho, proto_rho.size());
     vt.alloc(&d_proto_vcoul, proto_vcoul.size());
     vt.alloc(&d_energies, n_e);
+    vt.alloc(&d_imfp_vim, n_e);
     vt.alloc(&d_v0_re, n_e);
     vt.alloc(&d_v0_im, n_e);
     vt.alloc(&d_vre, n_pot);
@@ -1817,6 +1831,7 @@ int compute_tmatrix_gpu(
     cudaMemcpy(d_proto_rho, proto_rho.data(), proto_rho.size() * sizeof(double), cudaMemcpyHostToDevice);
     cudaMemcpy(d_proto_vcoul, proto_vcoul.data(), proto_vcoul.size() * sizeof(double), cudaMemcpyHostToDevice);
     cudaMemcpy(d_energies, energies_ry.data(), n_e * sizeof(double), cudaMemcpyHostToDevice);
+    cudaMemcpy(d_imfp_vim, imfp_vim_ry.data(), n_e * sizeof(double), cudaMemcpyHostToDevice);
     cudaMemcpy(d_v0_re, v0_ha_re.data(), n_e * sizeof(double), cudaMemcpyHostToDevice);
     cudaMemcpy(d_v0_im, v0_ha_im.data(), n_e * sizeof(double), cudaMemcpyHostToDevice);
 
@@ -1828,11 +1843,11 @@ int compute_tmatrix_gpu(
         if (precision == 0) {
             eval_vopt_kernel<double><<<grid, block>>>(
                 n_e, n_p, nr, xc_i, mt.alpha_xalpha, gamma,
-                d_energies, d_proto_ieval, d_proto_r, d_proto_rho, d_proto_vcoul, d_vre, d_vim);
+                d_energies, d_imfp_vim, d_proto_ieval, d_proto_r, d_proto_rho, d_proto_vcoul, d_vre, d_vim);
         } else {
             eval_vopt_kernel<float><<<grid, block>>>(
                 n_e, n_p, nr, xc_i, static_cast<float>(mt.alpha_xalpha), static_cast<float>(gamma),
-                d_energies, d_proto_ieval, d_proto_r, d_proto_rho, d_proto_vcoul, d_vre, d_vim);
+                d_energies, d_imfp_vim, d_proto_ieval, d_proto_r, d_proto_rho, d_proto_vcoul, d_vre, d_vim);
         }
     }
 
@@ -1915,6 +1930,7 @@ int compute_tmatrix_gpu(
     vt.free_ptr(d_proto_rho, proto_rho.size());
     vt.free_ptr(d_proto_vcoul, proto_vcoul.size());
     vt.free_ptr(d_energies, n_e);
+    vt.free_ptr(d_imfp_vim, n_e);
     vt.free_ptr(d_v0_re, n_e);
     vt.free_ptr(d_v0_im, n_e);
     vt.free_ptr(d_vre, n_pot);
@@ -1938,7 +1954,7 @@ int compute_tmatrix_gpu(
 
     /* 3. Host FP64 Bessel matching & wavefunction normalization */
     const cd i_unit(0.0, 1.0);
-    const bool is_real_pot = (opt.gamma_ry <= 0.0) && (
+    const bool is_real_pot = (!has_imfp_override) && (opt.gamma_ry <= 0.0) && (
         mt.xc == mt::XcType::XAlphaReal ||
         mt.xc == mt::XcType::DiracHaraReal ||
         mt.xc == mt::XcType::HedinLundqvistReal);
