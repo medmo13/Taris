@@ -31,6 +31,8 @@ jobs:
       - name: Build static site
         run: mkdocs build --strict
       - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site/
 
   deploy:
     environment:
