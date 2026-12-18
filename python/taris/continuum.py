@@ -155,6 +155,10 @@ def compute_tmatrix(
     backend: str | int = "cpu",
     precision: str | int = "fp64",
     imfp_override_angstrom: Sequence[float] | np.ndarray | None = None,
+    *,
+    v0_shift_ev: float = 0.0,
+    real_phases_only: bool = False,
+    l_promote_cutoff: int = 14,
 ) -> TMatrixResult:
     """Compute complex scattering t-matrices in canonical e^{+ikr} convention (CPU OpenMP or CUDA sm_86)."""
     if not mt._handle:
@@ -175,7 +179,7 @@ def compute_tmatrix(
             raise ValueError(f"imfp_override_angstrom shape {imfp_a.shape} != energies shape {e_ev.shape}")
         imfp_bohr = np.ascontiguousarray(imfp_a * ANGSTROM_TO_BOHR, dtype=np.float64)
         imfp_ptr = imfp_bohr.ctypes.data_as(ctypes.POINTER(ctypes.c_double))
-    handle = lib.taris_compute_tmatrix_imfp(
+    handle = lib.taris_compute_tmatrix_v2(
         ctypes.c_void_p(mt._handle),
         e_ry.size,
         e_ry.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
@@ -186,13 +190,16 @@ def compute_tmatrix(
         float(tl_threshold),
         float(gamma_ev) * EV_TO_RY,
         imfp_ptr,
+        float(v0_shift_ev) * EV_TO_RY,
+        1 if real_phases_only else 0,
+        int(l_promote_cutoff),
         int(be_enum),
         int(prec_enum),
         ctypes.byref(tel),
         ctypes.byref(err),
     )
     if err.value != 0 or not handle:
-        raise RuntimeError(f"taris_compute_tmatrix_imfp failed with code {err.value}")
+        raise RuntimeError(f"taris_compute_tmatrix_v2 failed with code {err.value}")
 
     n_e = int(lib.taris_tmat_n_energies(ctypes.c_void_p(handle)))
     n_p = int(lib.taris_tmat_n_prototypes(ctypes.c_void_p(handle)))

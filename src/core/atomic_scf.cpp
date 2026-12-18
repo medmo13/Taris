@@ -367,11 +367,40 @@ AtomSolution solve_atomic_scf(
     double ionicity,
     bool relativistic,
     double alpha_xalpha,
-    int* out_err) {
+    int* out_err,
+    double core_hole_fraction) {
     AtomSolution sol{};
+    if (z == 0) {
+        if (core_hole && *core_hole) {
+            if (out_err) *out_err = 2;
+            return sol;
+        }
+        constexpr size_t nr = 900;
+        const double r0 = 1e-4;
+        const double r_max = 45.0;
+        const double h = std::log(r_max / r0) / static_cast<double>(nr - 1);
+        sol.z = 0;
+        sol.symbol = "X";
+        sol.relativistic = relativistic;
+        sol.ionicity = 0.0;
+        sol.converged = true;
+        sol.iterations = 0;
+        sol.max_dv_residual = 0.0;
+        sol.total_charge = 0.0;
+        sol.r.resize(nr);
+        for (size_t i = 0; i < nr; ++i) {
+            sol.r[i] = r0 * std::exp(static_cast<double>(i) * h);
+        }
+        sol.rho_rad.assign(nr, 0.0);
+        sol.v_coul_ry.assign(nr, 0.0);
+        sol.v_total_ry.assign(nr, 0.0);
+        if (out_err) *out_err = 0;
+        return sol;
+    }
+
     int cfg_err = 0;
     const std::vector<OrbitalSpec> specs =
-        build_configuration(z, core_hole, charge_relaxation, ionicity, &cfg_err);
+        build_configuration(z, core_hole, charge_relaxation, ionicity, &cfg_err, core_hole_fraction);
     if (cfg_err != 0 || specs.empty()) {
         if (out_err) *out_err = (cfg_err != 0) ? cfg_err : 5;
         return sol;

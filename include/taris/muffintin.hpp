@@ -26,6 +26,8 @@ struct SiteSpec {
     bool charge_relaxation;
     std::string core_hole;
     double r_mt_override_bohr; /* <= 0 means compute automatically */
+    double core_hole_fraction = 1.0; /* fractional hole in [0, 1] */
+    double overlap_override = -1.0;  /* < 0 means use cluster radius_overlapping */
 };
 
 struct PrototypePotential {
@@ -102,7 +104,10 @@ MuffinTinModel build_muffintin_model_ex(
     int* out_precision_used,
     double* out_gpu_ms,
     double* out_peak_vram_mb,
-    int* out_err);
+    int* out_err,
+    int mt_mode = 0,
+    bool use_prototypes = true,
+    double proto_tol_bohr = 1e-4);
 
 }  // namespace taris::mt
 

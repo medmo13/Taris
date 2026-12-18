@@ -44,16 +44,17 @@ const char* z_to_symbol(int z);
 
 /**
  * Build relativistic (n, l, kappa, occ) shell list for element Z (1..103),
- * optionally creating a core hole (e.g., "1s", "2p", "2p3/2", "3d", "4f")
- * with charge_relaxation (+1 electron added to outermost valence shell) and
- * adding/removing fractional `ionicity` electrons.
+ * optionally creating a fractional core hole (fraction in [0, 1], default 1.0)
+ * with charge_relaxation (+fraction electron added to outermost valence shell)
+ * and adding/removing fractional `ionicity` electrons.
  */
 std::vector<OrbitalSpec> build_configuration(
     int z,
     const char* core_hole,
     bool charge_relaxation,
     double ionicity,
-    int* out_err);
+    int* out_err,
+    double core_hole_fraction = 1.0);
 
 AtomSolution solve_atomic_scf(
     int z,
@@ -62,7 +63,8 @@ AtomSolution solve_atomic_scf(
     double ionicity,
     bool relativistic,
     double alpha_xalpha,
-    int* out_err);
+    int* out_err,
+    double core_hole_fraction = 1.0);
 
 }  // namespace taris::atomic
 

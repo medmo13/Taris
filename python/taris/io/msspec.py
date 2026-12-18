@@ -140,18 +140,21 @@ def write_cluster_clu(
     positions_angstrom: np.ndarray,
     proto_indices_1based: np.ndarray,
     symbols: list[str] | None = None,
-    ipha: int = 1,
+    ipha: int = 2,
+    atomic_numbers: np.ndarray | None = None,
 ) -> None:
-    """Write MsSpec-compatible cluster.clu matching read_cluster_clu."""
+    """Write MsSpec-compatible cluster.clu matching Fortran FORMAT 779 (11X,A2,5X,I2,3F10.4,I5)."""
     pos = np.asarray(positions_angstrom, dtype=np.float64)
     proto = np.asarray(proto_indices_1based, dtype=np.int64)
     n = pos.shape[0]
-    lines = [f"{int(ipha):5d}{n:6d}"]
+    lines = [f"{int(ipha):31d}"]
     for i in range(n):
-        sym = symbols[i] if symbols is not None else "X"
+        sym = (symbols[i] if symbols is not None else "X").strip()[:2]
+        z_val = int(atomic_numbers[i]) if atomic_numbers is not None else 0
+        # Cols: 1..5 idx, 6..11 spaces (total 11 chars), 12..13 sym, 14..18 spaces (5), 19..20 Z (I2), 21..50 XYZ (3F10.4), 51..55 proto (I5)
         lines.append(
-            f"{i + 1:5d} {sym:>4s} {0:9d}"
-            f"{pos[i, 0]:10.5f}{pos[i, 1]:10.5f}{pos[i, 2]:10.5f}{int(proto[i]):5d}"
+            f"{i + 1:5d}      {sym:>2s}     {z_val:2d}"
+            f"{pos[i, 0]:10.4f}{pos[i, 1]:10.4f}{pos[i, 2]:10.4f}{int(proto[i]):5d}"
         )
     pathlib.Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
 

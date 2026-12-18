@@ -3,7 +3,7 @@
   <br/><br/>
   <a href="https://github.com/medmo13/Taris/actions/workflows/ci.yml"><img src="https://github.com/medmo13/Taris/actions/workflows/ci.yml/badge.svg" alt="CI"/></a>
   <a href="https://github.com/medmo13/Taris/actions/workflows/docs.yml"><img src="https://github.com/medmo13/Taris/actions/workflows/docs.yml/badge.svg" alt="Docs"/></a>
-  <a href="https://github.com/medmo13/Taris/releases/tag/v0.1.3"><img src="https://img.shields.io/badge/release-v0.1.3-0ea5e9.svg" alt="Release v0.1.3"/></a>
+  <a href="https://github.com/medmo13/Taris/releases/tag/v0.1.4"><img src="https://img.shields.io/badge/release-v0.1.4-0ea5e9.svg" alt="Release v0.1.4"/></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-blue.svg" alt="License: GPL v3"/></a>
   <img src="https://img.shields.io/badge/C%2B%2B-20%20%7C%20C23%20ABI-00599C.svg" alt="C++20"/>
   <img src="https://img.shields.io/badge/CUDA-Optional%20GPU-76B900.svg" alt="CUDA Optional"/>
@@ -38,11 +38,13 @@ Results are returned directly in memory via a lightweight C23 ABI (`libtaris`) a
 | Component | Physical & Numerical Features |
 |---|---|
 | **Atomic Structure** | Self-consistent Dirac–Fock–Slater & Hartree–Fock–Slater solver ($Z=1\dots 103$), neutral ground state, Slater half-core-hole & $Z+1$ relaxation, fractional ionicity |
-| **Cluster Potential** | Symmetry-grouped scattering prototypes, Norman & touching muffin-tin radii, Löwdin $\alpha_0$ spherical overlapping, perturbation-split nuclear cusp isolation |
-| **Optical Self-Energy & IMFP** | Slater $X\alpha$, Dirac–Hara (real & complex), Hedin–Lundqvist plasmon-pole GW, plus built-in **TPP-2M** (16 materials) & custom $\lambda(E)$ optical damping |
-| **Relativistic Continuum** | Coupled $2\times 2$ first-order radial Dirac (`SO`), Koelling–Harmon scalar-relativistic (`SR`), and non-relativistic (`NR`) RK4 propagation on $\ln r$ |
-| **Radial Matrix Elements** | Electric dipole ($E1$: $\ell_0 \to \ell_0 \pm 1$) and quadrupole ($E2$: $\ell_0 \to \ell_0 \pm 2, \ell_0$) integrals across $1s\text{--}4f$ core levels |
+| **Cluster Potential** | Symmetry-grouped scattering prototypes, Norman & AFOLP muffin-tin radii, Löwdin $\alpha_0$ & per-element overlaps, native $Z=0$ empty spheres, perturbation-split nuclear cusp isolation |
+| **Optical Self-Energy & IMFP** | Slater $X\alpha$, Dirac–Hara (real & complex), Hedin–Lundqvist plasmon-pole GW, tunable $V_0$ shift, built-in **TPP-2M** & custom $\lambda(E)$ optical damping |
+| **Relativistic Continuum** | Coupled $2\times 2$ first-order radial Dirac (`SO`), Koelling–Harmon scalar-relativistic (`SR`), and non-relativistic (`NR`) RK4 propagation on $\ln r$, optional `real_phases_only` |
+| **Radial Matrix Elements** | Electric dipole ($E1$: $\ell_0 \to \ell_0 \pm 1$) and quadrupole ($E2$: $\ell_0 \to \ell_0 \pm 2, \ell_0$) integrals across $1s\text{--}4f$ core levels, $S_0^2$ amplitude scaling |
 | **GPU & Mixed Precision** | Optional CUDA backend (`fp64`, `fp32`, `mixed` TF32, `tensor_fp16`) with automatic double-precision promotion for centrifugal channels $\ell > 14$ |
+| **ASE Surface, BO & Visualization** | ASE-native slabs, hemispheres, defects, adsorbates (`taris.surface`), Voronoi/Delaunay + Mode A/B GP Bayesian Optimization (`taris.optimize`), `.extxyz`/`.json` cluster I/O, and interactive 3D viewer (`taris.viz`) with HPC enable/disable controls |
+| **Caching, HDF5 & ML** | Typed `TarisConfig` presets, 3-level `TarisCache`, compressed NeXus HDF5 & NOMAD export, and $SO(3)$-invariant Steinhardt $q_4/q_6$ descriptors |
 | **External Solver Adapters** | Direct export to **MsSpec** (`tmatrix.tl`/`fort.35`, `tmatrix.rad`/`fort.55`, `cluster.clu`), **EDAC** (`phases_proto_*`, `rmat_*`), and **MSCD** (`711`/`721`) |
 
 ---
@@ -101,6 +103,31 @@ print("E1 dipole matrix:   ", res.radial.e1)
 
 ---
 
+## Surface Modeling, Empty Spheres & 3D Visualization
+
+Build surface clusters cleanly from ASE slabs, pack Voronoi/Delaunay $Z=0$ empty spheres with Bayesian Optimization, save/load `.extxyz` or `.json`, and inspect structures visually (with global/context controls for headless batch jobs):
+
+```python
+import taris
+
+# Build a 5-layer Si(001) surface cluster and add BO-optimized Z=0 empty spheres
+slab = taris.surface.make_surface_slab("Si", facet=(0, 0, 1), layers=6, a=5.431)
+cl = taris.surface.carve_surface_cluster(slab, radius=5.6, shape="hemisphere", absorber="top", core_hole="2p")
+bo = taris.optimize_empty_spheres(cl, level="2p", max_empty_spheres=12)
+cl_es = bo.best_cluster
+
+print(cl_es.summary())
+cl_es.save("si_cluster.extxyz")                     # lossless ASE extxyz / json / cif
+cl_es.plot(save_path="si_views.png", color_by="layer", show_mt_spheres=True)
+cl_es.view(backend="matplotlib")                    # interactive 3D pop-up with layer toggles
+
+with taris.viz.disabled():                          # silent no-op inside HPC / batch loops
+    res = taris.Calculator.from_config(taris.TarisConfig.for_ped(level="2p")).calculate(cl_es, [100.0, 400.0])
+res.plot_tmatrix(save_path="si_tmatrix.png")
+```
+
+---
+
 ## External Solver Adapters
 
 `TarisResult` exports calibrated phase shifts, $t$-matrices, and core-to-continuum radial integrals directly into standard external multiple-scattering formats:
@@ -144,7 +171,7 @@ If you use `Taris` in academic research, please cite [CITATION.cff](CITATION.cff
   author       = {Benaissa, Mohammed},
   title        = {Taris: Relativistic Scattering T-Matrix, Optical Self-Energy, and Radial Integral Engine},
   year         = {2026},
-  version      = {0.1.3},
+  version      = {0.1.4},
   url          = {https://github.com/medmo13/Taris},
   license      = {GPL-3.0-or-later}
 }

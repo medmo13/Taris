@@ -461,6 +461,67 @@ def _load_lib() -> ctypes.CDLL:
     ]
     lib.taris_compute_tmatrix_imfp.restype = c_void_p
 
+    # v0.1.4 Extended SCF, Muffin-Tin v2, and Continuum v2 bindings
+    lib.taris_solve_atom_ex.argtypes = [
+        ctypes.c_int,
+        ctypes.c_char_p,
+        ctypes.c_double,
+        ctypes.c_int,
+        ctypes.c_double,
+        ctypes.c_int,
+        ctypes.c_double,
+        c_int_p,
+    ]
+    lib.taris_solve_atom_ex.restype = c_void_p
+
+    lib.taris_build_muffintin_v2.argtypes = [
+        ctypes.c_size_t,
+        c_int_p,
+        c_dbl_p,
+        c_dbl_p,
+        c_dbl_p,
+        c_int_p,
+        c_dbl_p,
+        c_int_p,
+        pass_char_pp,
+        c_dbl_p,
+        c_dbl_p,
+        c_dbl_p,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_double,
+        ctypes.c_double,
+        ctypes.c_double,
+        ctypes.c_int,
+        ctypes.c_double,
+        ctypes.c_int,
+        ctypes.c_int,
+        c_tel_p,
+        c_int_p,
+    ]
+    lib.taris_build_muffintin_v2.restype = c_void_p
+
+    lib.taris_compute_tmatrix_v2.argtypes = [
+        c_void_p,
+        ctypes.c_size_t,
+        c_dbl_p,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_double,
+        ctypes.c_double,
+        c_dbl_p,
+        ctypes.c_double,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        c_tel_p,
+        c_int_p,
+    ]
+    lib.taris_compute_tmatrix_v2.restype = c_void_p
+
     return lib
 
 

@@ -142,6 +142,19 @@ taris_atom_t* taris_solve_atom(
     double alpha_xalpha,
     int* out_err);
 
+/**
+ * Extended isolated-atom SCF solver allowing fractional core_hole_fraction in [0, 1].
+ */
+taris_atom_t* taris_solve_atom_ex(
+    int z,
+    const char* core_hole,
+    double core_hole_fraction,
+    int charge_relaxation,
+    double ionicity,
+    int relativistic,
+    double alpha_xalpha,
+    int* out_err);
+
 void taris_free_atom(taris_atom_t* atom);
 
 int taris_atom_z(const taris_atom_t* atom);
@@ -477,6 +490,61 @@ taris_tmat_t* taris_compute_tmatrix_imfp(
     double tl_threshold,
     double gamma_ry,
     const double* imfp_override_bohr,
+    int backend,
+    int precision,
+    taris_telemetry_t* out_tel,
+    int* out_err);
+
+/* =========================================================================
+ * Extended v0.1.4 ABI: Per-Site Overlaps, MT Modes, Prototype Control,
+ * Rigid V0 Shift, Real-Phase Truncation, and GPU Promotion Threshold
+ * ========================================================================= */
+
+enum taris_mt_mode_e {
+    TARIS_MT_NORMAN = 0,
+    TARIS_MT_TOUCHING = 1,
+    TARIS_MT_AFOLP = 2
+};
+
+taris_mt_t* taris_build_muffintin_v2(
+    size_t n_atoms,
+    const int* z,
+    const double* x_bohr,
+    const double* y_bohr,
+    const double* z_bohr,
+    const int* is_absorber,
+    const double* ionicity,
+    const int* charge_relaxation,
+    const char* const* core_hole_labels,
+    const double* core_hole_fraction,
+    const double* r_mt_override,
+    const double* overlap_override,
+    int xc_mode,
+    int mt_mode,
+    double radius_overlapping,
+    double hydrogen_radius_bohr,
+    double alpha_xalpha,
+    int use_prototypes,
+    double proto_tol_bohr,
+    int backend,
+    int precision,
+    taris_telemetry_t* out_tel,
+    int* out_err);
+
+taris_tmat_t* taris_compute_tmatrix_v2(
+    const taris_mt_t* mt,
+    size_t n_energies,
+    const double* energies_ry,
+    int rel_mode,
+    int lmax_mode,
+    int imposed_lmax,
+    int max_tl,
+    double tl_threshold,
+    double gamma_ry,
+    const double* imfp_override_bohr,
+    double v0_shift_ry,
+    int real_phases_only,
+    int l_promote_cutoff,
     int backend,
     int precision,
     taris_telemetry_t* out_tel,

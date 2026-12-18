@@ -5,12 +5,15 @@ from __future__ import annotations
 import ctypes
 from dataclasses import dataclass, field
 from enum import IntEnum
-from typing import Iterable, Sequence
+import json
+import pathlib
+from typing import Any, Iterable, Mapping, Sequence
 
 import numpy as np
 
 from ._lib import C_TarisTelemetry, get_lib
 from .atomic import atomic_symbol_from_z, atomic_z_from_symbol
+from .config import MtMode, parse_mt_mode
 from .constants import ANGSTROM_TO_BOHR
 
 
@@ -112,6 +115,8 @@ class Cluster:
     charge_relaxation: np.ndarray | None = None
     core_hole_labels: list[str | None] | None = None
     r_mt_angstrom: np.ndarray | None = None
+    core_hole_fraction: np.ndarray | None = None
+    overlap_override: np.ndarray | None = None
 
     def __post_init__(self) -> None:
         self.symbols = [str(s) for s in self.symbols]
@@ -146,26 +151,210 @@ class Cluster:
     def from_ase(
         cls,
         atoms,
-        absorber_index: int = 0,
+        absorber_index: int | None = None,
         core_hole_label: str | None = None,
-        charge_relaxation: bool = True,
+        charge_relaxation: bool | None = None,
+        core_hole_fraction: float | None = None,
     ) -> "Cluster":
-        """Build a Cluster from an ASE Atoms object (duck-typed, no hard ASE dependency)."""
+        """Build a Cluster from an ASE Atoms object (duck-typed, reading `atoms.info` / `atoms.arrays`)."""
         symbols = list(atoms.get_chemical_symbols())
         pos = np.asarray(atoms.get_positions(), dtype=np.float64)
         n = len(symbols)
+        info = getattr(atoms, "info", {}) or {}
+        arrays = getattr(atoms, "arrays", {}) or {}
+
+        abs_idx = int(info.get("taris_absorber_index", 0)) if absorber_index is None else int(absorber_index)
+        hole = info.get("taris_core_hole", None) if core_hole_label is None else core_hole_label
+        crelax_flag = bool(info.get("taris_charge_relaxation", True)) if charge_relaxation is None else bool(charge_relaxation)
+        frac_val = float(info.get("taris_core_hole_fraction", 1.0)) if core_hole_fraction is None else float(core_hole_fraction)
+
         holes: list[str | None] | None = None
-        if core_hole_label is not None:
+        if hole is not None:
             holes = [None] * n
-            holes[absorber_index] = core_hole_label
-        crelax = np.ones(n, dtype=np.int32) if charge_relaxation else np.zeros(n, dtype=np.int32)
+            holes[abs_idx] = hole
+        crelax = (
+            np.ascontiguousarray(arrays["taris_charge_relaxation"], dtype=np.int32)
+            if "taris_charge_relaxation" in arrays
+            else (np.ones(n, dtype=np.int32) if crelax_flag else np.zeros(n, dtype=np.int32))
+        )
+        ion = np.ascontiguousarray(arrays["taris_ionicity"], dtype=np.float64) if "taris_ionicity" in arrays else None
+        rmt = np.ascontiguousarray(arrays["taris_r_mt_angstrom"], dtype=np.float64) if "taris_r_mt_angstrom" in arrays else None
+        ov = np.ascontiguousarray(arrays["taris_overlap_override"], dtype=np.float64) if "taris_overlap_override" in arrays else None
+        chf = (
+            np.ascontiguousarray(arrays["taris_core_hole_fraction"], dtype=np.float64)
+            if "taris_core_hole_fraction" in arrays
+            else (np.full(n, frac_val, dtype=np.float64) if frac_val != 1.0 else None)
+        )
         return cls(
             symbols=symbols,
             positions_angstrom=pos,
-            absorber_index=absorber_index,
+            absorber_index=abs_idx,
+            ionicity=ion,
             charge_relaxation=crelax,
             core_hole_labels=holes,
+            r_mt_angstrom=rmt,
+            core_hole_fraction=chf,
+            overlap_override=ov,
         )
+
+    @classmethod
+    def from_structure(
+        cls,
+        structure,
+        *,
+        absorber_index: int | None = None,
+        core_hole_label: str | None = None,
+        charge_relaxation: bool | None = None,
+        core_hole_fraction: float | None = None,
+    ) -> "Cluster":
+        """Coerce `Cluster`, `ase.Atoms`, or `pymatgen.Structure`/`Molecule` into a `Cluster`."""
+        if isinstance(structure, cls):
+            return structure
+        if hasattr(structure, "get_chemical_symbols") and hasattr(structure, "get_positions"):
+            return cls.from_ase(
+                structure,
+                absorber_index=absorber_index,
+                core_hole_label=core_hole_label,
+                charge_relaxation=charge_relaxation,
+                core_hole_fraction=core_hole_fraction,
+            )
+        if hasattr(structure, "species") and hasattr(structure, "cart_coords"):
+            symbols = [getattr(sp, "symbol", str(sp)) for sp in structure.species]
+            pos = np.asarray(structure.cart_coords, dtype=np.float64)
+            n = len(symbols)
+            abs_idx = 0 if absorber_index is None else int(absorber_index)
+            holes = None
+            if core_hole_label is not None:
+                holes = [None] * n
+                holes[abs_idx] = core_hole_label
+            crelax = np.ones(n, dtype=np.int32) if (charge_relaxation is None or charge_relaxation) else np.zeros(n, dtype=np.int32)
+            chf = (
+                np.full(n, float(core_hole_fraction), dtype=np.float64)
+                if core_hole_fraction is not None and float(core_hole_fraction) != 1.0
+                else None
+            )
+            return cls(
+                symbols=symbols,
+                positions_angstrom=pos,
+                absorber_index=abs_idx,
+                charge_relaxation=crelax,
+                core_hole_labels=holes,
+                core_hole_fraction=chf,
+            )
+        raise TypeError(f"Unsupported structure type: {type(structure)!r}")
+
+    def to_ase(self):
+        """Convert this Cluster (including Z=0 'X' sites and Taris arrays) to `ase.Atoms`."""
+        from .surface import cluster_to_ase
+
+        return cluster_to_ase(self)
+
+    def save(self, path: str | pathlib.Path, *, format: str | None = None) -> pathlib.Path:
+        """Save this Cluster to `.json`, `.extxyz`, `.xyz`, `.cif`, `.vasp`, or any ASE format."""
+        out = pathlib.Path(path)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        fmt = format.lower() if format is not None else out.suffix.lower().lstrip(".")
+        if fmt == "json":
+            payload: dict[str, Any] = {
+                "schema_version": "taris.cluster/v0.1.4",
+                "symbols": list(self.symbols),
+                "positions_angstrom": self.positions_angstrom.tolist(),
+                "absorber_index": int(self.absorber_index),
+                "ionicity": self.ionicity.tolist() if self.ionicity is not None else None,
+                "charge_relaxation": self.charge_relaxation.tolist() if self.charge_relaxation is not None else None,
+                "core_hole_labels": list(self.core_hole_labels) if self.core_hole_labels is not None else None,
+                "r_mt_angstrom": self.r_mt_angstrom.tolist() if self.r_mt_angstrom is not None else None,
+                "core_hole_fraction": self.core_hole_fraction.tolist() if self.core_hole_fraction is not None else None,
+                "overlap_override": self.overlap_override.tolist() if self.overlap_override is not None else None,
+            }
+            out.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+            return out
+        from ase.io import write as ase_write
+
+        ase_write(str(out), self.to_ase(), format=format)
+        return out
+
+    @classmethod
+    def from_file(
+        cls,
+        path: str | pathlib.Path,
+        *,
+        format: str | None = None,
+        absorber_index: int | None = None,
+        core_hole_label: str | None = None,
+    ) -> "Cluster":
+        """Load a Cluster from `.json`, `.extxyz`, `.xyz`, `.cif`, `.vasp`, or any ASE format."""
+        src = pathlib.Path(path)
+        fmt = format.lower() if format is not None else src.suffix.lower().lstrip(".")
+        if fmt == "json":
+            data = json.loads(src.read_text(encoding="utf-8"))
+            abs_idx = int(data.get("absorber_index", 0)) if absorber_index is None else int(absorber_index)
+            holes = data.get("core_hole_labels")
+            if core_hole_label is not None:
+                holes = [None] * len(data["symbols"]) if holes is None else list(holes)
+                holes[abs_idx] = core_hole_label
+            return cls(
+                symbols=list(data["symbols"]),
+                positions_angstrom=np.asarray(data["positions_angstrom"], dtype=np.float64),
+                absorber_index=abs_idx,
+                ionicity=np.asarray(data["ionicity"], dtype=np.float64) if data.get("ionicity") is not None else None,
+                charge_relaxation=np.asarray(data["charge_relaxation"], dtype=np.int32) if data.get("charge_relaxation") is not None else None,
+                core_hole_labels=holes,
+                r_mt_angstrom=np.asarray(data["r_mt_angstrom"], dtype=np.float64) if data.get("r_mt_angstrom") is not None else None,
+                core_hole_fraction=np.asarray(data["core_hole_fraction"], dtype=np.float64) if data.get("core_hole_fraction") is not None else None,
+                overlap_override=np.asarray(data["overlap_override"], dtype=np.float64) if data.get("overlap_override") is not None else None,
+            )
+        from ase.io import read as ase_read
+
+        atoms = ase_read(str(src), format=format)
+        return cls.from_ase(atoms, absorber_index=absorber_index, core_hole_label=core_hole_label)
+
+    def summary(self) -> str:
+        """Return a concise human-readable summary of geometry, empty spheres, and absorber."""
+        z_nums = self.atomic_numbers
+        n_es = int(np.sum(z_nums == 0))
+        n_real = self.n_atoms - n_es
+        counts: dict[str, int] = {}
+        for s in self.symbols:
+            counts[s] = counts.get(s, 0) + 1
+        comp = " ".join(f"{k}:{v}" for k, v in counts.items())
+        pos = self.positions_angstrom
+        r_abs = pos[self.absorber_index]
+        dists = np.linalg.norm(pos - r_abs[None, :], axis=1)
+        r_bound = float(np.max(dists)) if self.n_atoms > 1 else 0.0
+        real_idx = np.where(z_nums > 0)[0]
+        if real_idx.size >= 2:
+            pr = pos[real_idx]
+            dm = np.linalg.norm(pr[:, None, :] - pr[None, :, :], axis=-1)
+            np.fill_diagonal(dm, np.inf)
+            nn_min = f"{float(np.min(dm)):.3f} Å"
+        else:
+            nn_min = "n/a"
+        hole = self.core_hole_labels[self.absorber_index] if self.core_hole_labels is not None else None
+        return (
+            f"Taris Cluster: {n_real} real atoms + {n_es} empty spheres ({comp})\n"
+            f"  Absorber : #{self.absorber_index} {self.symbols[self.absorber_index]} "
+            f"at ({r_abs[0]:.3f}, {r_abs[1]:.3f}, {r_abs[2]:.3f}) Å | core_hole={hole}\n"
+            f"  Extent   : R_max={r_bound:.3f} Å | min real NN={nn_min}"
+        )
+
+    def plot(self, **kwargs: Any):
+        """Plot a static multi-view (top, side, 3D) cluster figure (`taris.viz.plot_cluster`)."""
+        from .viz import plot_cluster
+
+        return plot_cluster(self, **kwargs)
+
+    def view(self, **kwargs: Any):
+        """Open an interactive 3D pop-up viewer (`taris.viz.view_cluster`)."""
+        from .viz import view_cluster
+
+        return view_cluster(self, **kwargs)
+
+    def export_povray(self, path: str | pathlib.Path, **kwargs: Any) -> pathlib.Path:
+        """Export a POV-Ray `.pov` ray-tracing scene (`taris.viz.export_povray`)."""
+        from .viz import export_povray
+
+        return export_povray(self, path, **kwargs)
 
 
 def make_fcc_cluster(
@@ -336,6 +525,12 @@ def build_muffintin(
     alpha_xalpha: float = 2.0 / 3.0,
     backend: str | int | BackendMode = "cpu",
     precision: str | int | PrecisionMode = "fp64",
+    *,
+    mt_mode: str | int | MtMode = "norman",
+    use_prototypes: bool = True,
+    proto_tol_bohr: float = 1e-4,
+    element_overlaps: Mapping[str, float] | None = None,
+    r_mt_overrides: Mapping[str, float] | None = None,
 ) -> MuffinTinResult:
     """Build Mattheiss overlapped muffin-tin potential for a Cluster (CPU OpenMP or CUDA sm_86 GPU)."""
     lib = get_lib()
@@ -368,18 +563,37 @@ def build_muffintin(
             c_holes[i] = None if h is None else h.encode("ascii")
         holes_ptr = c_holes
 
+    ch_frac_ptr = ctypes.POINTER(ctypes.c_double)()
+    ch_frac_arr = None
+    if cluster.core_hole_fraction is not None:
+        ch_frac_arr = np.ascontiguousarray(cluster.core_hole_fraction, dtype=np.float64)
+        ch_frac_ptr = ch_frac_arr.ctypes.data_as(ctypes.POINTER(ctypes.c_double))
+
     r_mt_arr = None
     r_mt_ptr = ctypes.POINTER(ctypes.c_double)()
     if cluster.r_mt_angstrom is not None:
         r_mt_arr = np.ascontiguousarray(np.asarray(cluster.r_mt_angstrom, dtype=np.float64) * ANGSTROM_TO_BOHR)
         r_mt_ptr = r_mt_arr.ctypes.data_as(ctypes.POINTER(ctypes.c_double))
+    elif r_mt_overrides:
+        r_mt_arr = np.array([float(r_mt_overrides.get(sym, 0.0)) * ANGSTROM_TO_BOHR for sym in cluster.symbols], dtype=np.float64)
+        r_mt_ptr = r_mt_arr.ctypes.data_as(ctypes.POINTER(ctypes.c_double))
+
+    ov_arr = None
+    ov_ptr = ctypes.POINTER(ctypes.c_double)()
+    if cluster.overlap_override is not None:
+        ov_arr = np.ascontiguousarray(cluster.overlap_override, dtype=np.float64)
+        ov_ptr = ov_arr.ctypes.data_as(ctypes.POINTER(ctypes.c_double))
+    elif element_overlaps:
+        ov_arr = np.array([float(element_overlaps.get(sym, -1.0)) for sym in cluster.symbols], dtype=np.float64)
+        ov_ptr = ov_arr.ctypes.data_as(ctypes.POINTER(ctypes.c_double))
 
     xc_enum = parse_xc_mode(xc)
+    mt_mode_enum = parse_mt_mode(mt_mode)
     be_enum = parse_backend(backend)
     prec_enum = parse_precision(precision)
     tel = C_TarisTelemetry()
     err = ctypes.c_int(0)
-    handle = lib.taris_build_muffintin_ex(
+    handle = lib.taris_build_muffintin_v2(
         n,
         z_arr.ctypes.data_as(ctypes.POINTER(ctypes.c_int)),
         x_b.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
@@ -389,18 +603,23 @@ def build_muffintin(
         ion_arr.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
         crelax_arr.ctypes.data_as(ctypes.POINTER(ctypes.c_int)),
         holes_ptr if holes_ptr is not None else ctypes.POINTER(ctypes.c_char_p)(),
+        ch_frac_ptr,
         r_mt_ptr,
+        ov_ptr,
         int(xc_enum),
+        int(mt_mode_enum),
         float(radius_overlapping),
         float(hydrogen_radius_bohr),
         float(alpha_xalpha),
+        1 if use_prototypes else 0,
+        float(proto_tol_bohr),
         int(be_enum),
         int(prec_enum),
         ctypes.byref(tel),
         ctypes.byref(err),
     )
     if err.value != 0 or not handle:
-        raise RuntimeError(f"taris_build_muffintin_ex failed with code {err.value}")
+        raise RuntimeError(f"taris_build_muffintin_v2 failed with code {err.value}")
 
     n_proto = int(lib.taris_mt_n_prototypes(ctypes.c_void_p(handle)))
     a2p = np.array(

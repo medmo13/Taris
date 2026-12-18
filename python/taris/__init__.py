@@ -53,10 +53,24 @@ from .radial import (
     compute_radial_integrals,
 )
 from .imfp import TPP2M_MATERIALS, tpp2m_imfp_angstrom
+from .config import (
+    CacheConfig,
+    ContinuumConfig,
+    CoreHole,
+    ExecutionConfig,
+    MtMode,
+    OpticalConfig,
+    PotentialConfig,
+    TarisConfig,
+    parse_mt_mode,
+)
+from .cache import TarisCache
+from .descriptors import extract_descriptors
+from .optimize import EmptySphereOptResult, evaluate_muffin_tin_loss, optimize_empty_spheres
 from .calculator import Calculator, TarisResult
-from . import io
+from . import io, optimize, surface, viz
 
-__version__ = "0.1.3"
+__version__ = "0.1.4"
 
 __all__ = [
     "__version__",
@@ -104,7 +118,24 @@ __all__ = [
     "compute_radial_integrals",
     "TPP2M_MATERIALS",
     "tpp2m_imfp_angstrom",
+    "MtMode",
+    "parse_mt_mode",
+    "CoreHole",
+    "PotentialConfig",
+    "OpticalConfig",
+    "ContinuumConfig",
+    "ExecutionConfig",
+    "CacheConfig",
+    "TarisConfig",
+    "TarisCache",
+    "extract_descriptors",
+    "EmptySphereOptResult",
+    "evaluate_muffin_tin_loss",
+    "optimize_empty_spheres",
     "Calculator",
     "TarisResult",
+    "surface",
+    "optimize",
+    "viz",
     "io",
 ]

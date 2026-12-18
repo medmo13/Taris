@@ -29,6 +29,12 @@ struct ContinuumOptions {
     double gamma_ry = 0.0;
     /* Optional per-energy target inelastic mean free path (Bohr, >0 overrides Im Sigma). */
     std::vector<double> imfp_override_bohr;
+    /* Optional rigid inner-potential shift V0 -> V0 + v0_shift_ry (Ry). */
+    double v0_shift_ry = 0.0;
+    /* Optional real-phase-only truncation: zero Im(delta) -> t = exp(i*Re(delta))*sin(Re(delta)). */
+    bool real_phases_only = false;
+    /* Mixed-precision GPU centrifugal promotion cutoff for l >= l_promote_cutoff (<0 uses 14). */
+    int l_promote_cutoff = 14;
 };
 
 struct EnergyChannelResult {

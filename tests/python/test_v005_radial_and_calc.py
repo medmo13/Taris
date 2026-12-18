@@ -91,7 +91,7 @@ class TestV005RadialAndCalc(unittest.TestCase):
             self.assertGreaterEqual(rad_vals.size, 20)
             pos, proto_idx, ipha = taris.io.msspec.read_cluster_clu(ms_files["cluster.clu"])
             self.assertEqual(pos.shape, (13, 3))
-            self.assertEqual(ipha, 1)
+            self.assertEqual(ipha, 2)
 
             ed = taris.io.edac.read_phases(ed_files["proto_0"])
             self.assertEqual(ed["mode"], "so")

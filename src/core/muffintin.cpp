@@ -178,7 +178,10 @@ MuffinTinModel build_muffintin_model_ex(
     int* out_precision_used,
     double* out_gpu_ms,
     double* out_peak_vram_mb,
-    int* out_err) {
+    int* out_err,
+    int mt_mode,
+    bool use_prototypes,
+    double proto_tol_bohr) {
     if (out_backend_used) *out_backend_used = 0;
     if (out_precision_used) *out_precision_used = precision;
     if (out_gpu_ms) *out_gpu_ms = 0.0;
@@ -195,9 +198,17 @@ MuffinTinModel build_muffintin_model_ex(
     model.radius_overlapping = radius_overlapping;
     model.hydrogen_radius_bohr = hydrogen_radius_bohr;
 
-    /* 1. Compute pairwise distance matrix (symmetric, Bohr) */
+    for (size_t i = 0; i < nat; ++i) {
+        if (sites[i].z == 0 && (sites[i].is_absorber || !sites[i].core_hole.empty())) {
+            if (out_err) *out_err = 8;
+            return {};
+        }
+    }
+
+    /* 1. Compute pairwise distance matrix (symmetric, Bohr) and real-atom NN distances */
     std::vector<std::vector<double>> dist(nat, std::vector<double>(nat, 0.0));
     std::vector<double> nn_dist(nat, 1e9);
+    std::vector<double> real_nn_dist(nat, 1e9);
     for (size_t i = 0; i < nat; ++i) {
         for (size_t j = i + 1; j < nat; ++j) {
             const double dx = sites[i].x_bohr - sites[j].x_bohr;
@@ -208,20 +219,24 @@ MuffinTinModel build_muffintin_model_ex(
             if (d > 1e-8) {
                 if (d < nn_dist[i]) nn_dist[i] = d;
                 if (d < nn_dist[j]) nn_dist[j] = d;
+                if (sites[j].z > 0 && d < real_nn_dist[i]) real_nn_dist[i] = d;
+                if (sites[i].z > 0 && d < real_nn_dist[j]) real_nn_dist[j] = d;
             }
         }
     }
 
     /* 2. Solve isolated atom once per unique electronic species */
-    using SpeciesKey = std::tuple<int, bool, double, std::string>;
+    using SpeciesKey = std::tuple<int, bool, double, std::string, long long>;
     std::map<SpeciesKey, int> sp_map;
     std::vector<int> site_species(nat, 0);
     for (size_t i = 0; i < nat; ++i) {
+        const double ch_frac = sites[i].is_absorber ? sites[i].core_hole_fraction : 1.0;
         const SpeciesKey key{
             sites[i].z,
             sites[i].charge_relaxation && sites[i].is_absorber,
             sites[i].ionicity,
-            sites[i].is_absorber ? sites[i].core_hole : std::string("")
+            sites[i].is_absorber ? sites[i].core_hole : std::string(""),
+            std::llround(ch_frac * 1e6)
         };
         auto it = sp_map.find(key);
         if (it == sp_map.end()) {
@@ -236,7 +251,8 @@ MuffinTinModel build_muffintin_model_ex(
                 sites[i].ionicity,
                 true, /* always compute Dirac-Slater reference species density/Coulomb */
                 alpha_xalpha,
-                &sp_err);
+                &sp_err,
+                ch_frac);
             if (sp_err != 0) {
                 if (out_err) *out_err = 10 + sp_err;
                 return {};
@@ -250,29 +266,80 @@ MuffinTinModel build_muffintin_model_ex(
         }
     }
 
-    /* 3. Determine muffin-tin and Wigner-Seitz radii per site */
+    /* 3. Determine muffin-tin and Wigner-Seitz radii per site (Pass 1: real atoms, Pass 2: Z=0 empty spheres) */
     std::vector<double> r_mt_site(nat, 2.5);
     std::vector<double> r_ws_site(nat, 2.5);
-    if (nat == 1) {
-        const double r0 = (sites[0].r_mt_override_bohr > 0.0)
-                          ? sites[0].r_mt_override_bohr
-                          : ((sites[0].z == 1 && hydrogen_radius_bohr > 0.0) ? hydrogen_radius_bohr : 2.5);
-        r_mt_site[0] = r0;
-        r_ws_site[0] = 1.2 * r0;
-    } else {
-        for (size_t i = 0; i < nat; ++i) {
-            double r_touch = 0.5 * nn_dist[i];
+    size_t n_real = 0;
+    for (size_t i = 0; i < nat; ++i) {
+        if (sites[i].z > 0) ++n_real;
+    }
+
+    auto resolve_eff_overlap = [&](size_t idx, double r_touch_val, double nn_ref) -> double {
+        if (sites[idx].overlap_override >= 0.0) {
+            return sites[idx].overlap_override;
+        }
+        if (mt_mode == 1 /* Touching */) {
+            return 0.0;
+        }
+        if (mt_mode == 2 /* AFOLP */) {
+            if (sites[idx].z == 0) {
+                return 0.10;
+            }
+            if (sites[idx].z == 1 && hydrogen_radius_bohr > 0.0) {
+                return 0.0;
+            }
+            const double r_ws_target = 0.56 * nn_ref;
+            return std::clamp(r_ws_target / std::max(1e-6, r_touch_val) - 1.0, 0.0, 0.15);
+        }
+        return radius_overlapping;
+    };
+
+    /* Pass 1: real atoms (Z > 0) using only real-atom neighbor distances so empty spheres never shrink real radii */
+    for (size_t i = 0; i < nat; ++i) {
+        if (sites[i].z == 0) continue;
+        if (n_real <= 1 || real_nn_dist[i] > 1e8) {
+            const double r0 = (sites[i].r_mt_override_bohr > 0.0)
+                              ? sites[i].r_mt_override_bohr
+                              : ((sites[i].z == 1 && hydrogen_radius_bohr > 0.0) ? hydrogen_radius_bohr : 2.5);
+            r_mt_site[i] = r0;
+            r_ws_site[i] = 1.2 * r0;
+        } else {
+            double r_touch = 0.5 * real_nn_dist[i];
             if (sites[i].z == 1 && hydrogen_radius_bohr > 0.0) {
                 r_touch = std::min(r_touch, hydrogen_radius_bohr);
             }
             if (sites[i].r_mt_override_bohr > 0.0) {
                 r_mt_site[i] = sites[i].r_mt_override_bohr;
             } else {
-                r_mt_site[i] = r_touch * (1.0 + radius_overlapping);
+                const double eff_ov = resolve_eff_overlap(i, r_touch, real_nn_dist[i]);
+                r_mt_site[i] = r_touch * (1.0 + eff_ov);
             }
-            /* Wigner-Seitz volume estimate centered on site coordination */
-            r_ws_site[i] = std::max(r_mt_site[i] * 1.15, 0.56 * nn_dist[i]);
+            r_ws_site[i] = std::max(r_mt_site[i] * 1.15, 0.56 * real_nn_dist[i]);
         }
+    }
+
+    /* Pass 2: empty spheres (Z == 0) sized to touching void clearance against Pass-1 real spheres */
+    for (size_t i = 0; i < nat; ++i) {
+        if (sites[i].z != 0) continue;
+        if (sites[i].r_mt_override_bohr > 0.0) {
+            r_mt_site[i] = sites[i].r_mt_override_bohr;
+        } else {
+            double r_touch_es = 1e9;
+            for (size_t j = 0; j < nat; ++j) {
+                if (i == j) continue;
+                const double d = dist[i][j];
+                if (sites[j].z > 0) {
+                    r_touch_es = std::min(r_touch_es, d - r_mt_site[j]);
+                } else {
+                    r_touch_es = std::min(r_touch_es, 0.5 * d);
+                }
+            }
+            if (r_touch_es > 1e8) r_touch_es = 2.0;
+            r_touch_es = std::clamp(r_touch_es, 0.25, 4.5);
+            const double eff_ov = resolve_eff_overlap(i, r_touch_es, 2.0 * r_touch_es);
+            r_mt_site[i] = r_touch_es * (1.0 + eff_ov);
+        }
+        r_ws_site[i] = r_mt_site[i] * 1.08;
     }
 
     /* 4. Symmetry-equivalent prototype deduplication by (species, sorted neighbor-shell distances & Z) */
@@ -281,31 +348,41 @@ MuffinTinModel build_muffintin_model_ex(
     std::vector<int> proto_rep_site;
     model.atom_to_proto.resize(nat, 0);
 
-    for (size_t i = 0; i < nat; ++i) {
-        std::vector<std::pair<int, long long>> nbr_sig;
-        nbr_sig.reserve(nat);
-        for (size_t j = 0; j < nat; ++j) {
-            if (i == j) continue;
-            const double d = dist[i][j];
-            if (d <= 25.0) {
-                nbr_sig.push_back({sites[j].z, std::llround(d * 1e4)});
-            }
-        }
-        std::sort(nbr_sig.begin(), nbr_sig.end());
-        const ProtoKey pkey{
-            site_species[i],
-            sites[i].is_absorber,
-            std::llround(r_mt_site[i] * 1e5),
-            std::move(nbr_sig)
-        };
-        auto it = proto_map.find(pkey);
-        if (it == proto_map.end()) {
-            const int pid = static_cast<int>(proto_rep_site.size());
-            proto_map[pkey] = pid;
+    if (!use_prototypes) {
+        proto_rep_site.reserve(nat);
+        for (size_t i = 0; i < nat; ++i) {
             proto_rep_site.push_back(static_cast<int>(i));
-            model.atom_to_proto[i] = pid;
-        } else {
-            model.atom_to_proto[i] = it->second;
+            model.atom_to_proto[i] = static_cast<int>(i);
+        }
+    } else {
+        const double inv_tol = 1.0 / std::max(1e-8, proto_tol_bohr);
+        const double inv_rmt_tol = 10.0 * inv_tol;
+        for (size_t i = 0; i < nat; ++i) {
+            std::vector<std::pair<int, long long>> nbr_sig;
+            nbr_sig.reserve(nat);
+            for (size_t j = 0; j < nat; ++j) {
+                if (i == j) continue;
+                const double d = dist[i][j];
+                if (d <= 25.0) {
+                    nbr_sig.push_back({sites[j].z, std::llround(d * inv_tol)});
+                }
+            }
+            std::sort(nbr_sig.begin(), nbr_sig.end());
+            const ProtoKey pkey{
+                site_species[i],
+                sites[i].is_absorber,
+                std::llround(r_mt_site[i] * inv_rmt_tol),
+                std::move(nbr_sig)
+            };
+            auto it = proto_map.find(pkey);
+            if (it == proto_map.end()) {
+                const int pid = static_cast<int>(proto_rep_site.size());
+                proto_map[pkey] = pid;
+                proto_rep_site.push_back(static_cast<int>(i));
+                model.atom_to_proto[i] = pid;
+            } else {
+                model.atom_to_proto[i] = it->second;
+            }
         }
     }
 
@@ -401,7 +478,7 @@ MuffinTinModel build_muffintin_model_ex(
         pot.v_coul_ry = at_self.v_coul_ry;
 
         for (size_t j = 0; j < nat; ++j) {
-            if (j == rep) continue;
+            if (j == rep || sites[j].z == 0) continue;
             const double d = dist[rep][j];
             if (d > 25.0) continue;
             const auto& at_nbr = model.species_atoms[static_cast<size_t>(site_species[j])];

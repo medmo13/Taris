@@ -1229,6 +1229,7 @@ int lowdin_superpose_gpu(
             std::vector<double> acc_drho_vol_group(static_cast<size_t>(ng) * nr, 0.0);
 
             for (int sp_nbr = 0; sp_nbr < n_sp; ++sp_nbr) {
+                if (species_atoms[sp_nbr].z == 0) continue;
                 /* Collect neighbors of species sp_nbr for prototypes in this group */
                 double d_min = 1e9;
                 double d_max = 0.0;
@@ -1467,7 +1468,7 @@ int lowdin_superpose_gpu(
         for (int pid = 0; pid < n_proto; ++pid) {
             const size_t rep = static_cast<size_t>(proto_rep_site[pid]);
             for (size_t j = 0; j < nat; ++j) {
-                if (j == rep) continue;
+                if (j == rep || species_atoms[site_species[j]].z == 0) continue;
                 const double d = dist[rep][j];
                 if (d <= 25.0 && d > 1e-12) {
                     csr_sp.push_back(site_species[j]);
@@ -1693,7 +1694,7 @@ int compute_tmatrix_gpu(
     for (int ie = 0; ie < n_e; ++ie) {
         double v0_re_xc = 0.0, v0_im_xc = 0.0;
         mt::eval_exchange_correlation(mt.xc, mt.rs_int, energies_ry[ie], mt.alpha_xalpha, &v0_re_xc, &v0_im_xc);
-        const double v0_re_val = (mt.v_cons_ry - vx_static) + v0_re_xc;
+        const double v0_re_val = (mt.v_cons_ry - vx_static) + v0_re_xc + opt.v0_shift_ry;
         const double e_tot_val = energies_ry[ie] + mt.ef_tr_ry;
         double vim_total = gamma + v0_im_xc;
         if (static_cast<size_t>(ie) < opt.imfp_override_bohr.size() &&
@@ -1728,7 +1729,7 @@ int compute_tmatrix_gpu(
         const double e_max = *std::max_element(energies_ry.begin(), energies_ry.end());
         double r_max_mt = 0.0;
         for (const auto& p : mt.prototypes) r_max_mt = std::max(r_max_mt, p.r_mt_bohr);
-        const double k_approx = std::sqrt(std::max(1.0, e_max + mt.ef_tr_ry - mt.v_cons_ry));
+        const double k_approx = std::sqrt(std::max(1.0, e_max + mt.ef_tr_ry - (mt.v_cons_ry + opt.v0_shift_ry)));
         l_max_ke_override = std::clamp(
             static_cast<int>(std::ceil(k_approx * r_max_mt)) + 8,
             4,
@@ -1888,7 +1889,7 @@ int compute_tmatrix_gpu(
 
     /* Stage 2B: Batched Continuum RK4 kernel with auto-l centrifugal promotion */
     {
-        constexpr int l_promote_thresh = 14;
+        const int l_promote_thresh = (opt.l_promote_cutoff >= 0) ? opt.l_promote_cutoff : 14;
         const int block = 128;
         const int grid = (n_tasks + block - 1) / block;
         continuum_rk4_kernel<<<grid, block>>>(
@@ -1954,10 +1955,10 @@ int compute_tmatrix_gpu(
 
     /* 3. Host FP64 Bessel matching & wavefunction normalization */
     const cd i_unit(0.0, 1.0);
-    const bool is_real_pot = (!has_imfp_override) && (opt.gamma_ry <= 0.0) && (
+    const bool is_real_pot = opt.real_phases_only || ((!has_imfp_override) && (opt.gamma_ry <= 0.0) && (
         mt.xc == mt::XcType::XAlphaReal ||
         mt.xc == mt::XcType::DiracHaraReal ||
-        mt.xc == mt::XcType::HedinLundqvistReal);
+        mt.xc == mt::XcType::HedinLundqvistReal));
     double max_u = 0.0;
     int global_l = 0;
 
@@ -2004,6 +2005,11 @@ int compute_tmatrix_gpu(
                 const cd p_mt0(h_pmre[idx0], h_pmim[idx0]);
                 const cd tan_d0 = matching_tan_delta_host(k_eff, log_d0, j_l, y_l, dj_l, dy_l);
                 ch.t = tan_delta_to_t_host(tan_d0, &ch.delta);
+                if (opt.real_phases_only) {
+                    const double dre = ch.delta.real();
+                    ch.delta = cd(dre, 0.0);
+                    ch.t = cd(std::cos(dre), std::sin(dre)) * std::sin(dre);
+                }
 
                 if (task_wf_slot[idx0] >= 0) {
                     const size_t base = static_cast<size_t>(task_wf_slot[idx0]) * nr;
@@ -2023,6 +2029,11 @@ int compute_tmatrix_gpu(
                     const cd p_mt1(h_pmre[idx1], h_pmim[idx1]);
                     const cd tan_d1 = matching_tan_delta_host(k_eff, log_d1, j_l, y_l, dj_l, dy_l);
                     ch.t_minus = tan_delta_to_t_host(tan_d1, &ch.delta_minus);
+                    if (opt.real_phases_only) {
+                        const double dre = ch.delta_minus.real();
+                        ch.delta_minus = cd(dre, 0.0);
+                        ch.t_minus = cd(std::cos(dre), std::sin(dre)) * std::sin(dre);
+                    }
                     if (task_wf_slot[idx1] >= 0) {
                         const size_t base = static_cast<size_t>(task_wf_slot[idx1]) * nr;
                         const cd ext_mt = r_mt * (j_l + i_unit * ch.t_minus * h_plus);

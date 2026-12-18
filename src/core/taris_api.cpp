@@ -151,9 +151,23 @@ taris_atom_t* taris_solve_atom(
     int relativistic,
     double alpha_xalpha,
     int* out_err) {
+    return taris_solve_atom_ex(
+        z, core_hole, 1.0, charge_relaxation, ionicity, relativistic, alpha_xalpha, out_err);
+}
+
+taris_atom_t* taris_solve_atom_ex(
+    int z,
+    const char* core_hole,
+    double core_hole_fraction,
+    int charge_relaxation,
+    double ionicity,
+    int relativistic,
+    double alpha_xalpha,
+    int* out_err) {
     int err = 0;
     auto sol = taris::atomic::solve_atomic_scf(
-        z, core_hole, charge_relaxation != 0, ionicity, relativistic != 0, alpha_xalpha, &err);
+        z, core_hole, charge_relaxation != 0, ionicity, relativistic != 0,
+        alpha_xalpha, &err, core_hole_fraction);
     if (out_err) *out_err = err;
     if (err != 0) {
         return nullptr;
@@ -285,6 +299,37 @@ taris_mt_t* taris_build_muffintin_ex(
     int precision,
     taris_telemetry_t* out_tel,
     int* out_err) {
+    return taris_build_muffintin_v2(
+        n_atoms, z, x_bohr, y_bohr, z_bohr, is_absorber, ionicity, charge_relaxation,
+        core_hole_labels, nullptr, r_mt_override, nullptr, xc_mode, TARIS_MT_NORMAN,
+        radius_overlapping, hydrogen_radius_bohr, alpha_xalpha, 1, 1e-4,
+        backend, precision, out_tel, out_err);
+}
+
+taris_mt_t* taris_build_muffintin_v2(
+    size_t n_atoms,
+    const int* z,
+    const double* x_bohr,
+    const double* y_bohr,
+    const double* z_bohr,
+    const int* is_absorber,
+    const double* ionicity,
+    const int* charge_relaxation,
+    const char* const* core_hole_labels,
+    const double* core_hole_fraction,
+    const double* r_mt_override,
+    const double* overlap_override,
+    int xc_mode,
+    int mt_mode,
+    double radius_overlapping,
+    double hydrogen_radius_bohr,
+    double alpha_xalpha,
+    int use_prototypes,
+    double proto_tol_bohr,
+    int backend,
+    int precision,
+    taris_telemetry_t* out_tel,
+    int* out_err) {
     if (out_tel) std::memset(out_tel, 0, sizeof(*out_tel));
     if (n_atoms == 0 || !z || !x_bohr || !y_bohr || !z_bohr) {
         if (out_err) *out_err = 1;
@@ -302,7 +347,9 @@ taris_mt_t* taris_build_muffintin_ex(
         if (core_hole_labels && core_hole_labels[i] && core_hole_labels[i][0] != '\0') {
             sites[i].core_hole = core_hole_labels[i];
         }
+        sites[i].core_hole_fraction = core_hole_fraction ? core_hole_fraction[i] : 1.0;
         sites[i].r_mt_override_bohr = r_mt_override ? r_mt_override[i] : 0.0;
+        sites[i].overlap_override = overlap_override ? overlap_override[i] : -1.0;
     }
     int err = 0;
     int be_used = 0, prec_used = precision;
@@ -319,7 +366,10 @@ taris_mt_t* taris_build_muffintin_ex(
         &prec_used,
         &gpu_ms,
         &peak_vram_mb,
-        &err);
+        &err,
+        mt_mode,
+        use_prototypes != 0,
+        proto_tol_bohr);
     if (out_err) *out_err = err;
     if (err != 0) return nullptr;
     if (out_tel) {
@@ -468,6 +518,30 @@ taris_tmat_t* taris_compute_tmatrix_imfp(
     int precision,
     taris_telemetry_t* out_tel,
     int* out_err) {
+    return taris_compute_tmatrix_v2(
+        mt, n_energies, energies_ry, rel_mode, lmax_mode, imposed_lmax,
+        max_tl, tl_threshold, gamma_ry, imfp_override_bohr,
+        0.0, 0, 14, backend, precision, out_tel, out_err);
+}
+
+taris_tmat_t* taris_compute_tmatrix_v2(
+    const taris_mt_t* mt,
+    size_t n_energies,
+    const double* energies_ry,
+    int rel_mode,
+    int lmax_mode,
+    int imposed_lmax,
+    int max_tl,
+    double tl_threshold,
+    double gamma_ry,
+    const double* imfp_override_bohr,
+    double v0_shift_ry,
+    int real_phases_only,
+    int l_promote_cutoff,
+    int backend,
+    int precision,
+    taris_telemetry_t* out_tel,
+    int* out_err) {
     if (out_tel) std::memset(out_tel, 0, sizeof(*out_tel));
     if (!mt || n_energies == 0 || !energies_ry) {
         if (out_err) *out_err = 1;
@@ -483,6 +557,9 @@ taris_tmat_t* taris_compute_tmatrix_imfp(
     if (imfp_override_bohr) {
         opt.imfp_override_bohr.assign(imfp_override_bohr, imfp_override_bohr + n_energies);
     }
+    opt.v0_shift_ry = v0_shift_ry;
+    opt.real_phases_only = (real_phases_only != 0);
+    opt.l_promote_cutoff = l_promote_cutoff;
 
     std::vector<double> e_vec(energies_ry, energies_ry + n_energies);
     int err = 0;

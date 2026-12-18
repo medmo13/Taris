@@ -47,7 +47,7 @@ class AtomResult:
 
 def atomic_z_from_symbol(symbol: str) -> int:
     z = int(get_lib().taris_atomic_z_from_symbol(symbol.encode("ascii")))
-    if z < 1:
+    if z < 0:
         raise ValueError(f"Unknown chemical symbol: {symbol!r}")
     return z
 
@@ -63,21 +63,31 @@ def solve_atom(
     element: int | str,
     *,
     core_hole: str | None = None,
+    core_hole_fraction: float = 1.0,
     charge_relaxation: bool = True,
     ionicity: float = 0.0,
     relativistic: bool = True,
     alpha_xalpha: float = 2.0 / 3.0,
+    cache: object | None = None,
 ) -> AtomResult:
     """Solve the self-consistent radial Dirac-Slater (or NR) atom in FP64."""
     lib = get_lib()
     z = atomic_z_from_symbol(element) if isinstance(element, str) else int(element)
     sym = atomic_symbol_from_z(z)
+    frac = float(core_hole_fraction)
+
+    if cache is not None and hasattr(cache, "get_atom"):
+        ckey = (z, core_hole, round(frac, 6), bool(charge_relaxation), round(float(ionicity), 6), bool(relativistic), round(float(alpha_xalpha), 8))
+        cached = cache.get_atom(ckey)
+        if cached is not None:
+            return cached
 
     hole_bytes = core_hole.encode("ascii") if core_hole else None
     err = ctypes.c_int(0)
-    handle = lib.taris_solve_atom(
+    handle = lib.taris_solve_atom_ex(
         z,
         hole_bytes,
+        frac,
         1 if charge_relaxation else 0,
         float(ionicity),
         1 if relativistic else 0,
@@ -85,7 +95,7 @@ def solve_atom(
         ctypes.byref(err),
     )
     if not handle or err.value != 0:
-        raise RuntimeError(f"taris_solve_atom failed for Z={z} ({sym}) with error code {err.value}")
+        raise RuntimeError(f"taris_solve_atom_ex failed for Z={z} ({sym}) with error code {err.value}")
 
     try:
         nr = int(lib.taris_atom_nr(handle))
@@ -128,7 +138,7 @@ def solve_atom(
                 )
             )
 
-        return AtomResult(
+        res = AtomResult(
             z=z,
             symbol=sym,
             relativistic=bool(relativistic),
@@ -142,5 +152,8 @@ def solve_atom(
             v_total_ry=v_total_ry,
             orbitals=orbitals,
         )
+        if cache is not None and hasattr(cache, "put_atom"):
+            cache.put_atom(ckey, res)
+        return res
     finally:
         lib.taris_free_atom(handle)

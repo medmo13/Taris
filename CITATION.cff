@@ -1,8 +1,8 @@
 cff-version: 1.2.0
 message: "If you use Taris in scientific work, please cite it using the metadata below."
 title: "Taris: Relativistic Scattering T-Matrix, Optical Self-Energy, and Radial Integral Engine"
-version: 0.1.3
-date-released: 2026-12-16
+version: 0.1.4
+date-released: 2026-12-18
 license: GPL-3.0-or-later
 authors:
   - family-names: Benaissa

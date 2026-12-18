@@ -2,20 +2,34 @@
 
 from __future__ import annotations
 
+import json
 import pathlib
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping, Sequence
 
 import numpy as np
 
-from .constants import BOHR_TO_ANGSTROM, EV_TO_RY
-from .continuum import TMatrixResult, compute_tmatrix, parse_lmax_mode, parse_relativity
+from .cache import TarisCache
+from .config import (
+    CacheConfig,
+    ContinuumConfig,
+    CoreHole,
+    ExecutionConfig,
+    OpticalConfig,
+    PotentialConfig,
+    TarisConfig,
+    parse_mt_mode,
+)
+from .constants import ANGSTROM_TO_BOHR, BOHR_TO_ANGSTROM, EV_TO_RY
+from .continuum import LmaxMode, PrototypeTMatrix, RelativisticMode, TMatrixResult, compute_tmatrix, parse_lmax_mode, parse_relativity
+from .descriptors import extract_descriptors
 from .imfp import resolve_imfp_angstrom
 from .io import edac as io_edac
+from .io import hdf5 as io_hdf5
 from .io import mscd as io_mscd
 from .io import msspec as io_msspec
-from .muffintin import Cluster, MuffinTinResult, build_muffintin, parse_backend, parse_precision, parse_xc_mode
-from .radial import RadialIntegralsResult, compute_radial_integrals, parse_spectroscopy
+from .muffintin import Cluster, MuffinTinResult, PrototypePotential, XcType, build_muffintin, parse_backend, parse_precision, parse_xc_mode
+from .radial import RadialIntegralsResult, SpectroscopyType, compute_radial_integrals, parse_spectroscopy
 
 
 @dataclass
@@ -31,6 +45,41 @@ class TarisResult:
     xc: str
     level: str | None
     telemetry: dict[str, object] = field(default_factory=dict)
+    config: TarisConfig | None = None
+
+    def extract_descriptors(self, *, r_cut_angstrom: float = 6.0, rdf_bins: int = 8, max_l_moments: int = 4) -> dict[str, Any]:
+        """Extract on-the-fly structural, electronic, and scattering ML descriptors."""
+        return extract_descriptors(
+            self,
+            r_cut_angstrom=r_cut_angstrom,
+            rdf_bins=rdf_bins,
+            max_l_moments=max_l_moments,
+        )
+
+    def to_hdf5(
+        self,
+        path: str | pathlib.Path,
+        *,
+        compression: str = "gzip",
+        compression_opts: int = 4,
+        include_descriptors: bool = True,
+        include_potentials: bool = True,
+        notes: str | None = None,
+    ) -> pathlib.Path:
+        """Save full TarisResult in compressed NOMAD/NeXus HDF5 format."""
+        return io_hdf5.save_hdf5(
+            self,
+            path,
+            compression=compression,
+            compression_opts=compression_opts,
+            include_descriptors=include_descriptors,
+            include_potentials=include_potentials,
+            notes=notes,
+        )
+
+    def export_nomad(self, path: str | pathlib.Path | None = None) -> dict[str, Any]:
+        """Generate a NOMAD Metainfo-compatible JSON archive dictionary."""
+        return io_hdf5.export_nomad_archive_json(self, path=path)
 
     def export_msspec(
         self,
@@ -73,12 +122,14 @@ class TarisResult:
 
         clu_path = out_dir / "cluster.clu"
         if write_cluster:
+            rel_pos = self.cluster.positions_angstrom - self.cluster.positions_angstrom[self.cluster.absorber_index][None, :]
             io_msspec.write_cluster_clu(
                 clu_path,
-                self.cluster.positions_angstrom,
+                rel_pos,
                 mt.atom_to_proto + 1,
                 symbols=self.cluster.symbols,
-                ipha=1,
+                ipha=2,
+                atomic_numbers=self.cluster.atomic_numbers,
             )
 
         rad_path = out_dir / "tmatrix.rad"
@@ -205,56 +256,321 @@ class TarisResult:
             exported["radma"] = rfile
         return exported
 
+    def plot_potentials(self, **kwargs: Any):
+        """Plot prototype muffin-tin potentials (`taris.viz.plot_potentials`)."""
+        from .viz import plot_potentials
+
+        return plot_potentials(self, **kwargs)
+
+    def plot_tmatrix(self, **kwargs: Any):
+        """Plot |t_l| partial-wave scattering magnitudes and IMFP (`taris.viz.plot_tmatrix`)."""
+        from .viz import plot_tmatrix
+
+        return plot_tmatrix(self, **kwargs)
+
+
+_UNSET = object()
+
 
 class Calculator:
     """High-level Taris calculator for clean-sheet scattering and radial integrals (CPU / CUDA sm_86)."""
 
     def __init__(
         self,
-        spectroscopy: str = "PED",
-        xc: str = "hl",
-        relativity: str = "sr",
-        lmax_mode: str = "true_ke",
-        imposed_lmax: int = 15,
-        max_tl: int = 40,
-        tl_threshold: float = 1e-4,
-        gamma_ev: float = 0.0,
-        radius_overlapping: float = 0.0,
-        hydrogen_radius_angstrom: float = 0.9,
-        alpha_xalpha: float = 2.0 / 3.0,
-        backend: str = "cpu",
-        precision: str = "fp64",
-        imfp: str | float | Sequence[float] | Callable[[np.ndarray], np.ndarray] | None = None,
-        imfp_params: Mapping[str, Any] | None = None,
+        spectroscopy: str = _UNSET,  # type: ignore[assignment]
+        xc: str = _UNSET,  # type: ignore[assignment]
+        relativity: str = _UNSET,  # type: ignore[assignment]
+        lmax_mode: str = _UNSET,  # type: ignore[assignment]
+        imposed_lmax: int = _UNSET,  # type: ignore[assignment]
+        max_tl: int = _UNSET,  # type: ignore[assignment]
+        tl_threshold: float = _UNSET,  # type: ignore[assignment]
+        gamma_ev: float = _UNSET,  # type: ignore[assignment]
+        radius_overlapping: float = _UNSET,  # type: ignore[assignment]
+        hydrogen_radius_angstrom: float = _UNSET,  # type: ignore[assignment]
+        alpha_xalpha: float = _UNSET,  # type: ignore[assignment]
+        backend: str = _UNSET,  # type: ignore[assignment]
+        precision: str = _UNSET,  # type: ignore[assignment]
+        imfp: str | float | Sequence[float] | Callable[[np.ndarray], np.ndarray] | None = _UNSET,  # type: ignore[assignment]
+        imfp_params: Mapping[str, Any] | None = _UNSET,  # type: ignore[assignment]
+        *,
+        config: TarisConfig | None = None,
+        mt_mode: str = _UNSET,  # type: ignore[assignment]
+        element_overlaps: Mapping[str, float] | None = _UNSET,  # type: ignore[assignment]
+        r_mt_overrides: Mapping[str, float] | None = _UNSET,  # type: ignore[assignment]
+        use_prototypes: bool = _UNSET,  # type: ignore[assignment]
+        proto_tol_bohr: float = _UNSET,  # type: ignore[assignment]
+        v0_shift_ev: float = _UNSET,  # type: ignore[assignment]
+        real_phases_only: bool = _UNSET,  # type: ignore[assignment]
+        l_promote_cutoff: int = _UNSET,  # type: ignore[assignment]
+        s02: float = _UNSET,  # type: ignore[assignment]
+        core_hole_fraction: float = _UNSET,  # type: ignore[assignment]
+        charge_relaxation: bool | None = _UNSET,  # type: ignore[assignment]
+        visualize: bool = _UNSET,  # type: ignore[assignment]
+        cache: TarisCache | CacheConfig | bool = True,
     ) -> None:
-        parse_spectroscopy(spectroscopy)
-        parse_xc_mode(xc)
-        parse_relativity(relativity)
-        parse_lmax_mode(lmax_mode)
-        parse_backend(backend)
-        parse_precision(precision)
-        self.spectroscopy = spectroscopy
-        self.xc = xc
-        self.relativity = relativity
-        self.lmax_mode = lmax_mode
-        self.imposed_lmax = imposed_lmax
-        self.max_tl = max_tl
-        self.tl_threshold = tl_threshold
-        self.gamma_ev = gamma_ev
-        self.radius_overlapping = radius_overlapping
-        self.hydrogen_radius_angstrom = hydrogen_radius_angstrom
-        self.alpha_xalpha = alpha_xalpha
-        self.backend = backend
-        self.precision = precision
-        self.imfp = imfp
-        self.imfp_params = imfp_params
+        base = config if config is not None else TarisConfig()
+
+        def _pick(val, default):
+            return default if val is _UNSET else val
+
+        self.spectroscopy = str(_pick(spectroscopy, base.spectroscopy))
+        self.xc = str(_pick(xc, base.potential.xc))
+        self.relativity = str(_pick(relativity, base.continuum.relativistic))
+        self.lmax_mode = str(_pick(lmax_mode, base.continuum.lmax_mode))
+        self.imposed_lmax = int(_pick(imposed_lmax, base.continuum.imposed_lmax))
+        self.max_tl = int(_pick(max_tl, base.continuum.max_tl))
+        self.tl_threshold = float(_pick(tl_threshold, base.continuum.tl_threshold))
+        self.gamma_ev = float(_pick(gamma_ev, base.optical.gamma_ev))
+        self.radius_overlapping = float(_pick(radius_overlapping, base.potential.radius_overlapping))
+        self.hydrogen_radius_angstrom = float(_pick(hydrogen_radius_angstrom, base.potential.hydrogen_radius_angstrom))
+        self.alpha_xalpha = float(_pick(alpha_xalpha, base.potential.alpha_xalpha))
+        self.backend = str(_pick(backend, base.execution.backend))
+        self.precision = str(_pick(precision, base.execution.precision))
+        self.imfp = _pick(imfp, base.optical.imfp)
+        self.imfp_params = _pick(imfp_params, base.optical.imfp_params)
+
+        self.mt_mode = str(_pick(mt_mode, base.potential.mt_mode))
+        self.element_overlaps = dict(_pick(element_overlaps, base.potential.element_overlaps) or {})
+        self.r_mt_overrides = dict(_pick(r_mt_overrides, base.potential.r_mt_overrides) or {})
+        self.use_prototypes = bool(_pick(use_prototypes, base.potential.use_prototypes))
+        self.proto_tol_bohr = float(_pick(proto_tol_bohr, base.potential.proto_tol_bohr))
+        self.v0_shift_ev = float(_pick(v0_shift_ev, base.optical.v0_shift_ev))
+        self.real_phases_only = bool(_pick(real_phases_only, base.continuum.real_phases_only))
+        self.l_promote_cutoff = int(_pick(l_promote_cutoff, base.execution.l_promote_cutoff))
+        self.visualize = bool(_pick(visualize, base.execution.visualize))
+        self.s02 = float(_pick(s02, base.continuum.s02))
+        self.default_core_hole_level = base.core_hole.level
+        self.core_hole_fraction = float(_pick(core_hole_fraction, base.core_hole.fraction))
+        self.default_charge_relaxation = (
+            base.core_hole.relaxed if charge_relaxation is _UNSET or charge_relaxation is None else bool(charge_relaxation)
+        )
+
+        parse_spectroscopy(self.spectroscopy)
+        parse_xc_mode(self.xc)
+        parse_mt_mode(self.mt_mode)
+        parse_relativity(self.relativity)
+        parse_lmax_mode(self.lmax_mode)
+        parse_backend(self.backend)
+        parse_precision(self.precision)
+
+        if isinstance(cache, TarisCache):
+            self.cache: TarisCache | None = cache
+        elif isinstance(cache, CacheConfig):
+            self.cache = TarisCache(cache)
+        elif cache is False:
+            self.cache = None
+        else:
+            self.cache = TarisCache(base.cache if config is not None else CacheConfig())
+
+        self.config = TarisConfig(
+            spectroscopy=self.spectroscopy,
+            core_hole=CoreHole(
+                level=self.default_core_hole_level,
+                fraction=self.core_hole_fraction,
+                relaxed=self.default_charge_relaxation,
+            ),
+            potential=PotentialConfig(
+                xc=self.xc,
+                alpha_xalpha=self.alpha_xalpha,
+                mt_mode=self.mt_mode,
+                radius_overlapping=self.radius_overlapping,
+                element_overlaps=dict(self.element_overlaps),
+                r_mt_overrides=dict(self.r_mt_overrides),
+                hydrogen_radius_angstrom=self.hydrogen_radius_angstrom,
+                use_prototypes=self.use_prototypes,
+                proto_tol_bohr=self.proto_tol_bohr,
+            ),
+            optical=OpticalConfig(
+                gamma_ev=self.gamma_ev,
+                imfp=self.imfp if not callable(self.imfp) else "callable",
+                imfp_params=dict(self.imfp_params) if self.imfp_params is not None else None,
+                v0_shift_ev=self.v0_shift_ev,
+            ),
+            continuum=ContinuumConfig(
+                relativistic=self.relativity,
+                lmax_mode=self.lmax_mode,
+                imposed_lmax=self.imposed_lmax,
+                max_tl=self.max_tl,
+                tl_threshold=self.tl_threshold,
+                real_phases_only=self.real_phases_only,
+                s02=self.s02,
+            ),
+            execution=ExecutionConfig(
+                backend=self.backend,
+                precision=self.precision,
+                l_promote_cutoff=self.l_promote_cutoff,
+                visualize=self.visualize,
+            ),
+            cache=self.cache.config if self.cache is not None else CacheConfig(scf_cache=False, mt_cache_mb=0),
+        )
+
+    @classmethod
+    def from_config(cls, config: TarisConfig, **overrides: Any) -> "Calculator":
+        """Construct a `Calculator` from a `TarisConfig` preset or JSON config."""
+        return cls(config=config, **overrides)
+
+    def _serialize_to_npz(self, result: TarisResult) -> dict[str, np.ndarray]:
+        mt = result.muffintin
+        tm = result.tmatrix
+        n_e, n_p, nl = tm.n_energies, tm.n_prototypes, tm.max_l_global + 1
+        lmax_mat = np.zeros((n_e, n_p), dtype=np.int32)
+        t_arr = np.zeros((n_e, n_p, nl), dtype=np.complex128)
+        tm_arr = np.zeros((n_e, n_p, nl), dtype=np.complex128)
+        d_arr = np.zeros((n_e, n_p, nl), dtype=np.complex128)
+        for ie in range(n_e):
+            for ip in range(n_p):
+                ent = tm.table[ie][ip]
+                lu = ent.lmax_used + 1
+                lmax_mat[ie, ip] = ent.lmax_used
+                t_arr[ie, ip, :lu] = ent.t
+                tm_arr[ie, ip, :lu] = ent.t_minus
+                d_arr[ie, ip, :lu] = ent.delta
+        arrs: dict[str, np.ndarray] = {
+            "mt_scalars": np.array([mt.n_atoms, mt.n_prototypes, mt.v_cons_ry, mt.rho_int, mt.rs_int, mt.ef_tr_ry, int(mt.xc_mode)], dtype=np.float64),
+            "atom_to_proto": np.asarray(mt.atom_to_proto, dtype=np.int64),
+            "proto_z": np.array([p.z for p in mt.prototypes], dtype=np.int32),
+            "proto_rmt_bohr": np.array([p.r_mt_bohr for p in mt.prototypes], dtype=np.float64),
+            "proto_rws_bohr": np.array([p.r_ws_bohr for p in mt.prototypes], dtype=np.float64),
+            "energies_ev": tm.energies_ev,
+            "energies_ry": tm.energies_ry,
+            "k_eff": tm.k_eff,
+            "v0_ry": tm.v0_ry,
+            "lmax_used": lmax_mat,
+            "t": t_arr,
+            "t_minus": tm_arr,
+            "delta": d_arr,
+            "meta_json": np.array([json.dumps({"tel": result.telemetry, "max_l": tm.max_l_global, "rel": int(tm.rel_mode), "lmode": int(tm.lmax_mode)})]),
+        }
+        for ip, p in enumerate(mt.prototypes):
+            arrs[f"p_{ip}_r"] = p.r_bohr
+            arrs[f"p_{ip}_rho"] = p.rho_rad
+            arrs[f"p_{ip}_vc"] = p.v_coul_ry
+        if result.radial is not None:
+            r = result.radial
+            arrs["rad_meta"] = np.array([int(r.spectroscopy), r.proto_idx, r.n0, r.l0, r.s02], dtype=np.float64)
+            arrs["rad_e1"] = r.e1
+            arrs["rad_e2"] = r.e2
+            arrs["rad_e1_so"] = r.e1_so
+            arrs["rad_e2_so"] = r.e2_so
+        return arrs
+
+    def _deserialize_from_npz(
+        self, arrs: dict[str, np.ndarray], cl: Cluster, hole_label: str | None
+    ) -> TarisResult:
+        from .atomic import atomic_symbol_from_z
+
+        sc = arrs["mt_scalars"]
+        n_proto = int(sc[1])
+        mt = MuffinTinResult(
+            n_atoms=int(sc[0]),
+            n_prototypes=n_proto,
+            atom_to_proto=np.asarray(arrs["atom_to_proto"], dtype=np.int64),
+            v_cons_ry=float(sc[2]),
+            rho_int=float(sc[3]),
+            rs_int=float(sc[4]),
+            ef_tr_ry=float(sc[5]),
+            xc_mode=XcType(int(sc[6])),
+            prototypes=[],
+            _handle=0,
+            telemetry={},
+        )
+        pz = arrs["proto_z"]
+        prmt = arrs["proto_rmt_bohr"]
+        prws = arrs["proto_rws_bohr"]
+        for ip in range(n_proto):
+            z_val = int(pz[ip])
+            mt.prototypes.append(
+                PrototypePotential(
+                    proto_index=ip,
+                    z=z_val,
+                    symbol=atomic_symbol_from_z(z_val),
+                    r_mt_bohr=float(prmt[ip]),
+                    r_ws_bohr=float(prws[ip]),
+                    r_bohr=np.asarray(arrs[f"p_{ip}_r"], dtype=np.float64),
+                    rho_rad=np.asarray(arrs[f"p_{ip}_rho"], dtype=np.float64),
+                    v_coul_ry=np.asarray(arrs[f"p_{ip}_vc"], dtype=np.float64),
+                    _parent=mt,
+                )
+            )
+
+        meta = json.loads(str(arrs["meta_json"][0]))
+        lmax_mat = arrs["lmax_used"]
+        t_arr, tm_arr, d_arr = arrs["t"], arrs["t_minus"], arrs["delta"]
+        n_e, n_p = lmax_mat.shape
+        table: list[list[PrototypeTMatrix]] = []
+        for ie in range(n_e):
+            row: list[PrototypeTMatrix] = []
+            for ip in range(n_p):
+                lu = int(lmax_mat[ie, ip])
+                row.append(
+                    PrototypeTMatrix(
+                        energy_idx=ie,
+                        proto_idx=ip,
+                        lmax_used=lu,
+                        t=t_arr[ie, ip, : lu + 1],
+                        t_minus=tm_arr[ie, ip, : lu + 1],
+                        delta=d_arr[ie, ip, : lu + 1],
+                    )
+                )
+            table.append(row)
+        tm = TMatrixResult(
+            energies_ev=np.asarray(arrs["energies_ev"], dtype=np.float64),
+            energies_ry=np.asarray(arrs["energies_ry"], dtype=np.float64),
+            rel_mode=RelativisticMode(int(meta["rel"])),
+            lmax_mode=LmaxMode(int(meta["lmode"])),
+            max_l_global=int(meta["max_l"]),
+            n_energies=n_e,
+            n_prototypes=n_p,
+            k_eff=np.asarray(arrs["k_eff"], dtype=np.complex128),
+            v0_ry=np.asarray(arrs["v0_ry"], dtype=np.complex128),
+            table=table,
+            _handle=0,
+            telemetry={},
+        )
+        rad = None
+        if "rad_meta" in arrs:
+            rm = arrs["rad_meta"]
+            rad = RadialIntegralsResult(
+                spectroscopy=SpectroscopyType(int(rm[0])),
+                level_label=hole_label or "1s",
+                proto_idx=int(rm[1]),
+                n0=int(rm[2]),
+                l0=int(rm[3]),
+                n_energies=n_e,
+                e1=arrs["rad_e1"],
+                e2=arrs["rad_e2"],
+                e1_so=arrs["rad_e1_so"],
+                e2_so=arrs["rad_e2_so"],
+                s02=float(rm[4]),
+            )
+        tel = dict(meta.get("tel", {}))
+        tel["cache_hit"] = "l3_disk"
+        return TarisResult(
+            cluster=cl,
+            muffintin=mt,
+            tmatrix=tm,
+            radial=rad,
+            relativity=self.relativity,
+            spectroscopy=self.spectroscopy,
+            xc=self.xc,
+            level=hole_label,
+            telemetry=tel,
+            config=self.config,
+        )
 
     def calculate(
         self,
-        cluster: Cluster,
+        cluster: Any,
         kinetic_energy: float | Sequence[float],
-        level: str | None = "2p",
+        level: str | None = _UNSET,  # type: ignore[assignment]
+        *,
+        core_hole_fraction: float | None = None,
+        show_cluster: bool | None = None,
     ) -> TarisResult:
+        """Compute cluster muffin-tin potential, continuum t-matrices, and radial transition integrals.
+
+        Accepts a `taris.Cluster`, `ase.Atoms`, or `pymatgen.Structure`.
+        """
         if np.ndim(kinetic_energy) == 0:
             energies_ev = np.array([float(kinetic_energy)], dtype=np.float64)
         else:
@@ -267,36 +583,106 @@ class Calculator:
         ):
             raise ValueError("kinetic_energy must contain finite positive values in eV.")
 
+        req_level = self.default_core_hole_level if level is _UNSET else level
         spec_up = self.spectroscopy.strip().upper()
-        hole_label = None if spec_up == "LEED" else level
+        hole_label = None if spec_up == "LEED" else req_level
+        frac_val = self.core_hole_fraction if core_hole_fraction is None else float(core_hole_fraction)
 
-        # Ensure absorber site has requested core hole in cluster specification
-        cl = cluster
-        if hole_label is not None and (
-            cl.core_hole_labels is None or cl.core_hole_labels[cl.absorber_index] != hole_label
-        ):
-            holes = list(cl.core_hole_labels) if cl.core_hole_labels is not None else [None] * cl.n_atoms
-            holes[cl.absorber_index] = hole_label
+        cl = Cluster.from_structure(cluster)
+        if show_cluster is True or (show_cluster is None and self.visualize):
+            from .viz import view_cluster
+
+            view_cluster(cl, block=False)
+        # Apply requested core-hole label / fraction cleanly when not already matching
+        holes = list(cl.core_hole_labels) if cl.core_hole_labels is not None else [None] * cl.n_atoms
+        needs_hole_update = (hole_label is not None) and (holes[cl.absorber_index] != hole_label)
+        needs_frac_update = (
+            (frac_val != 1.0)
+            and (
+                cl.core_hole_fraction is None
+                or abs(float(cl.core_hole_fraction[cl.absorber_index]) - frac_val) > 1e-9
+            )
+        )
+        if needs_hole_update or needs_frac_update:
+            if hole_label is not None:
+                holes[cl.absorber_index] = hole_label
+            chf = (
+                np.array(cl.core_hole_fraction, dtype=np.float64, copy=True)
+                if cl.core_hole_fraction is not None
+                else np.ones(cl.n_atoms, dtype=np.float64)
+            )
+            chf[cl.absorber_index] = frac_val
             cl = Cluster(
                 symbols=cl.symbols,
                 positions_angstrom=cl.positions_angstrom,
                 absorber_index=cl.absorber_index,
                 ionicity=cl.ionicity,
                 charge_relaxation=cl.charge_relaxation,
-                core_hole_labels=holes,
+                core_hole_labels=holes if hole_label is not None else cl.core_hole_labels,
                 r_mt_angstrom=cl.r_mt_angstrom,
+                core_hole_fraction=chf,
+                overlap_override=cl.overlap_override,
             )
 
-        from .constants import ANGSTROM_TO_BOHR
-        mt = build_muffintin(
-            cl,
-            xc=self.xc,
-            radius_overlapping=self.radius_overlapping,
-            hydrogen_radius_bohr=self.hydrogen_radius_angstrom * ANGSTROM_TO_BOHR,
-            alpha_xalpha=self.alpha_xalpha,
-            backend=self.backend,
-            precision=self.precision,
-        )
+        pot_params = {
+            "xc": self.xc,
+            "mt_mode": self.mt_mode,
+            "ov": self.radius_overlapping,
+            "el_ov": self.element_overlaps,
+            "rmt_ov": self.r_mt_overrides,
+            "h_r": self.hydrogen_radius_angstrom,
+            "alpha": self.alpha_xalpha,
+            "use_proto": self.use_prototypes,
+            "ptol": self.proto_tol_bohr,
+            "be": self.backend,
+            "prec": self.precision,
+        }
+        mt_key = TarisCache.make_mt_key(cl, pot_params) if self.cache is not None else ""
+        calc_params = {
+            "spec": self.spectroscopy,
+            "level": hole_label,
+            "rel": self.relativity,
+            "lmode": self.lmax_mode,
+            "ilmax": self.imposed_lmax,
+            "mtl": self.max_tl,
+            "tlt": self.tl_threshold,
+            "gamma": self.gamma_ev,
+            "imfp": self.imfp if not callable(self.imfp) else repr(self.imfp),
+            "imfp_p": self.imfp_params,
+            "v0s": self.v0_shift_ev,
+            "rpo": self.real_phases_only,
+            "s02": self.s02,
+            "lcut": self.l_promote_cutoff,
+            "be": self.backend,
+            "prec": self.precision,
+        }
+        res_key = TarisCache.make_result_key(mt_key, energies_ev, calc_params) if self.cache is not None else ""
+
+        if self.cache is not None:
+            disk_arrs = self.cache.get_disk(res_key)
+            if disk_arrs is not None:
+                return self._deserialize_from_npz(disk_arrs, cl, hole_label)
+
+        mt = self.cache.get_mt(mt_key) if self.cache is not None else None
+        cache_hit = "l2_mt" if mt is not None else "none"
+        if mt is None:
+            mt = build_muffintin(
+                cl,
+                xc=self.xc,
+                radius_overlapping=self.radius_overlapping,
+                hydrogen_radius_bohr=self.hydrogen_radius_angstrom * ANGSTROM_TO_BOHR,
+                alpha_xalpha=self.alpha_xalpha,
+                backend=self.backend,
+                precision=self.precision,
+                mt_mode=self.mt_mode,
+                use_prototypes=self.use_prototypes,
+                proto_tol_bohr=self.proto_tol_bohr,
+                element_overlaps=self.element_overlaps or None,
+                r_mt_overrides=self.r_mt_overrides or None,
+            )
+            if self.cache is not None:
+                self.cache.put_mt(mt_key, mt)
+
         imfp_override = resolve_imfp_angstrom(
             self.imfp, energies_ev, cl.symbols, imfp_params=self.imfp_params
         )
@@ -312,6 +698,9 @@ class Calculator:
             backend=self.backend,
             precision=self.precision,
             imfp_override_angstrom=imfp_override,
+            v0_shift_ev=self.v0_shift_ev,
+            real_phases_only=self.real_phases_only,
+            l_promote_cutoff=self.l_promote_cutoff,
         )
 
         abs_proto = int(mt.atom_to_proto[cl.absorber_index])
@@ -323,6 +712,7 @@ class Calculator:
                 level=hole_label or "1s",
                 spectroscopy=self.spectroscopy,
                 absorber_proto_idx=abs_proto,
+                s02=self.s02,
             )
 
         tel = {
@@ -337,9 +727,10 @@ class Calculator:
                 float(tm.telemetry.get("peak_vram_mb", 0.0)),
             ),
             "max_unitarity_err": float(tm.telemetry.get("max_unitarity_err", 0.0)),
+            "cache_hit": cache_hit,
         }
 
-        return TarisResult(
+        res = TarisResult(
             cluster=cl,
             muffintin=mt,
             tmatrix=tm,
@@ -349,4 +740,54 @@ class Calculator:
             xc=self.xc,
             level=hole_label,
             telemetry=tel,
+            config=self.config,
+        )
+        if self.cache is not None and self.cache.config.disk_dir:
+            self.cache.put_disk(res_key, self._serialize_to_npz(res))
+        return res
+
+    def calculate_batch(
+        self,
+        structures: Sequence[Any],
+        kinetic_energy: float | Sequence[float],
+        level: str | None = _UNSET,  # type: ignore[assignment]
+        *,
+        hdf5_dataset_path: str | pathlib.Path | None = None,
+        core_hole_fraction: float | None = None,
+    ) -> list[TarisResult]:
+        """Run `calculate()` across many structures (optionally streaming into a compressed `DatasetWriter` HDF5)."""
+        results: list[TarisResult] = []
+        writer = io_hdf5.DatasetWriter(hdf5_dataset_path) if hdf5_dataset_path is not None else None
+        try:
+            for st in structures:
+                r = self.calculate(
+                    st,
+                    kinetic_energy,
+                    level=level,
+                    core_hole_fraction=core_hole_fraction,
+                )
+                results.append(r)
+                if writer is not None:
+                    writer.append(r)
+        finally:
+            if writer is not None:
+                writer.close()
+        return results
+
+    def calculate_trajectory(
+        self,
+        trajectory: Sequence[Any],
+        kinetic_energy: float | Sequence[float],
+        level: str | None = _UNSET,  # type: ignore[assignment]
+        *,
+        hdf5_dataset_path: str | pathlib.Path | None = None,
+        core_hole_fraction: float | None = None,
+    ) -> list[TarisResult]:
+        """Evaluate an MD/relaxation trajectory of `ase.Atoms` or `Cluster` frames."""
+        return self.calculate_batch(
+            trajectory,
+            kinetic_energy,
+            level=level,
+            hdf5_dataset_path=hdf5_dataset_path,
+            core_hole_fraction=core_hole_fraction,
         )

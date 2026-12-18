@@ -12,7 +12,7 @@ namespace taris::atomic {
 namespace {
 
 constexpr const char* kSymbols[104] = {
-    "",   "H",  "He", "Li", "Be", "B",  "C",  "N",  "O",  "F",  "Ne",
+    "X",  "H",  "He", "Li", "Be", "B",  "C",  "N",  "O",  "F",  "Ne",
     "Na", "Mg", "Al", "Si", "P",  "S",  "Cl", "Ar", "K",  "Ca",
     "Sc", "Ti", "V",  "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn",
     "Ga", "Ge", "As", "Se", "Br", "Kr", "Rb", "Sr", "Y",  "Zr",
@@ -127,6 +127,9 @@ int symbol_to_z(const char* symbol) {
     for (size_t i = 1; i < sym.size(); ++i) {
         sym[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(sym[i])));
     }
+    if (sym == "X" || sym == "Vc" || sym == "Vac" || sym == "Empty") {
+        return 0;
+    }
     for (int z = 1; z <= 103; ++z) {
         if (sym == kSymbols[z]) {
             return z;
@@ -136,7 +139,7 @@ int symbol_to_z(const char* symbol) {
 }
 
 const char* z_to_symbol(int z) {
-    if (z < 1 || z > 103) {
+    if (z < 0 || z > 103) {
         return "";
     }
     return kSymbols[z];
@@ -147,12 +150,26 @@ std::vector<OrbitalSpec> build_configuration(
     const char* core_hole,
     bool charge_relaxation,
     double ionicity,
-    int* out_err) {
+    int* out_err,
+    double core_hole_fraction) {
     std::vector<OrbitalSpec> out;
+    if (z == 0) {
+        if (core_hole && *core_hole) {
+            if (out_err) *out_err = 2;
+            return out;
+        }
+        if (out_err) *out_err = 0;
+        return out;
+    }
     if (z < 1 || z > 103) {
         if (out_err) *out_err = 1;
         return out;
     }
+    if (core_hole_fraction < -1e-12 || core_hole_fraction > 1.0 + 1e-12) {
+        if (out_err) *out_err = 6;
+        return out;
+    }
+    const double frac = std::clamp(core_hole_fraction, 0.0, 1.0);
 
     int hole_n = 0, hole_l = -1, hole_kappa = 0;
     if (!parse_core_hole(core_hole, &hole_n, &hole_l, &hole_kappa)) {
@@ -215,13 +232,13 @@ std::vector<OrbitalSpec> build_configuration(
         }
     }
 
-    /* Apply optional core hole (remove 1 electron) */
-    if (hole_l >= 0) {
+    /* Apply optional core hole (remove `frac` electron, e.g., 1.0 full or 0.5 Slater transition) */
+    if (hole_l >= 0 && frac > 1e-12) {
         if (hole_kappa != 0) {
             bool found = false;
             for (auto& orb : out) {
-                if (orb.n == hole_n && orb.l == hole_l && orb.kappa == hole_kappa && orb.occupation >= 1.0) {
-                    orb.occupation -= 1.0;
+                if (orb.n == hole_n && orb.l == hole_l && orb.kappa == hole_kappa && orb.occupation >= frac - 1e-12) {
+                    orb.occupation = std::max(0.0, orb.occupation - frac);
                     found = true;
                     break;
                 }
@@ -235,33 +252,32 @@ std::vector<OrbitalSpec> build_configuration(
             for (const auto& orb : out) {
                 if (orb.n == hole_n && orb.l == hole_l) total_sub += orb.occupation;
             }
-            if (total_sub < 1.0 - 1e-12) {
+            if (total_sub < frac - 1e-12) {
                 if (out_err) *out_err = 3;
                 return {};
             }
             for (auto& orb : out) {
                 if (orb.n == hole_n && orb.l == hole_l) {
-                    orb.occupation -= orb.occupation / total_sub;
+                    orb.occupation = std::max(0.0, orb.occupation - frac * (orb.occupation / total_sub));
                 }
             }
         }
-        /* Charge relaxation: place 1 screening electron in the outermost valence orbital */
+        /* Charge relaxation: place `frac` screening electron in the outermost valence orbital */
         if (charge_relaxation) {
-            /* Add to outermost s/p valence shell with spare capacity, else create next s orbital */
-            bool added = false;
-            for (auto it = out.rbegin(); it != out.rend(); ++it) {
+            double rem_add = frac;
+            for (auto it = out.rbegin(); it != out.rend() && rem_add > 1e-12; ++it) {
                 const int cap = 2 * std::abs(it->kappa);
-                if (it->occupation + 1.0 <= static_cast<double>(cap) + 1e-12 &&
-                    (it->n != hole_n || it->l != hole_l)) {
-                    it->occupation += 1.0;
-                    added = true;
-                    break;
+                const double room = std::max(0.0, static_cast<double>(cap) - it->occupation);
+                if (room > 1e-12 && (it->n != hole_n || it->l != hole_l)) {
+                    const double put = std::min(room, rem_add);
+                    it->occupation += put;
+                    rem_add -= put;
                 }
             }
-            if (!added) {
+            if (rem_add > 1e-12) {
                 int max_n = 1;
                 for (const auto& orb : out) max_n = std::max(max_n, orb.n);
-                out.push_back({max_n + 1, 0, -1, 1.0});
+                out.push_back({max_n + 1, 0, -1, rem_add});
             }
         }
     }

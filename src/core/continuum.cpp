@@ -460,7 +460,7 @@ PrototypeEnergyScattering solve_prototype_continuum(
     double vx_static = 0.0;
     mt::eval_exchange_correlation(mt::XcType::XAlphaReal, mt.rs_int, 0.0, mt.alpha_xalpha, &vx_static, nullptr);
 
-    const double v0_re_val = (mt.v_cons_ry - vx_static) + v0_re_xc;
+    const double v0_re_val = (mt.v_cons_ry - vx_static) + v0_re_xc + opt.v0_shift_ry;
     const double e_tot_val = e_kin_ry + mt.ef_tr_ry;
     const bool use_imfp_override =
         (energy_idx >= 0) &&
@@ -547,6 +547,11 @@ PrototypeEnergyScattering solve_prototype_continuum(
                                  &log_d, ch.p_plus, &p_mt);
             const cd tan_d = matching_tan_delta(k_eff, log_d, j_l, y_l, dj_l, dy_l);
             ch.t = tan_delta_to_t(tan_d, &ch.delta);
+            if (opt.real_phases_only) {
+                const double dre = ch.delta.real();
+                ch.delta = cd(dre, 0.0);
+                ch.t = cd(std::cos(dre), std::sin(dre)) * std::sin(dre);
+            }
             ch.t_minus = ch.t;
             ch.delta_minus = ch.delta;
 
@@ -562,6 +567,11 @@ PrototypeEnergyScattering solve_prototype_continuum(
                                  &log_d, ch.p_plus, ch.q_plus, &p_mt);
             const cd tan_d = matching_tan_delta(k_eff, log_d, j_l, y_l, dj_l, dy_l);
             ch.t = tan_delta_to_t(tan_d, &ch.delta);
+            if (opt.real_phases_only) {
+                const double dre = ch.delta.real();
+                ch.delta = cd(dre, 0.0);
+                ch.t = cd(std::cos(dre), std::sin(dre)) * std::sin(dre);
+            }
             ch.t_minus = ch.t;
             ch.delta_minus = ch.delta;
 
@@ -580,6 +590,11 @@ PrototypeEnergyScattering solve_prototype_continuum(
                                     proto.r, v_ha, v0_ha, &log_dp, ch.p_plus, ch.q_plus, &p_mtp);
             const cd tan_dp = matching_tan_delta(k_eff, log_dp, j_l, y_l, dj_l, dy_l);
             ch.t = tan_delta_to_t(tan_dp, &ch.delta);
+            if (opt.real_phases_only) {
+                const double dre = ch.delta.real();
+                ch.delta = cd(dre, 0.0);
+                ch.t = cd(std::cos(dre), std::sin(dre)) * std::sin(dre);
+            }
             const cd ext_p = proto.r_mt_bohr * (j_l + i_unit * ch.t * h_plus);
             const cd norm_p = (std::abs(p_mtp) > 1e-300) ? (ext_p / p_mtp) : cd(1.0, 0.0);
             for (size_t k = 0; k <= i_mt; ++k) {
@@ -593,6 +608,11 @@ PrototypeEnergyScattering solve_prototype_continuum(
                                         proto.r, v_ha, v0_ha, &log_dm, ch.p_minus, ch.q_minus, &p_mtm);
                 const cd tan_dm = matching_tan_delta(k_eff, log_dm, j_l, y_l, dj_l, dy_l);
                 ch.t_minus = tan_delta_to_t(tan_dm, &ch.delta_minus);
+                if (opt.real_phases_only) {
+                    const double dre = ch.delta_minus.real();
+                    ch.delta_minus = cd(dre, 0.0);
+                    ch.t_minus = cd(std::cos(dre), std::sin(dre)) * std::sin(dre);
+                }
                 const cd ext_m = proto.r_mt_bohr * (j_l + i_unit * ch.t_minus * h_plus);
                 const cd norm_m = (std::abs(p_mtm) > 1e-300) ? (ext_m / p_mtm) : cd(1.0, 0.0);
                 for (size_t k = 0; k <= i_mt; ++k) {
@@ -700,7 +720,7 @@ TMatrixSolution compute_tmatrix_ex(
         const double e_max = *std::max_element(energies_ry.begin(), energies_ry.end());
         double r_max_mt = 0.0;
         for (const auto& p : mt.prototypes) r_max_mt = std::max(r_max_mt, p.r_mt_bohr);
-        const double k_approx = std::sqrt(std::max(1.0, e_max + mt.ef_tr_ry - mt.v_cons_ry));
+        const double k_approx = std::sqrt(std::max(1.0, e_max + mt.ef_tr_ry - (mt.v_cons_ry + opt.v0_shift_ry)));
         l_max_ke_override = std::clamp(
             static_cast<int>(std::ceil(k_approx * r_max_mt)) + 8,
             4,
@@ -736,10 +756,10 @@ TMatrixSolution compute_tmatrix_ex(
         for (double lam : opt.imfp_override_bohr) {
             if (lam > 0.0) { has_imfp_override = true; break; }
         }
-        const bool is_real_pot = (!has_imfp_override) && (opt.gamma_ry <= 0.0) && (
+        const bool is_real_pot = opt.real_phases_only || ((!has_imfp_override) && (opt.gamma_ry <= 0.0) && (
             mt.xc == mt::XcType::XAlphaReal ||
             mt.xc == mt::XcType::DiracHaraReal ||
-            mt.xc == mt::XcType::HedinLundqvistReal);
+            mt.xc == mt::XcType::HedinLundqvistReal));
         double max_u = 0.0;
         for (const auto& entry : sol.table) {
             for (const auto& ch : entry.channels) {

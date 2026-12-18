@@ -55,6 +55,7 @@ class RadialIntegralsResult:
     e2: np.ndarray     # complex128 (n_energies, 3): [l0-2, l0, l0+2]
     e1_so: np.ndarray  # complex128 (n_energies, 2): SO companion branch
     e2_so: np.ndarray  # complex128 (n_energies, 3): SO companion branch
+    s02: float = 1.0
 
 
 def compute_radial_integrals(
@@ -63,6 +64,8 @@ def compute_radial_integrals(
     level: str = "1s",
     spectroscopy: str | int | SpectroscopyType = "PED",
     absorber_proto_idx: int = 0,
+    *,
+    s02: float = 1.0,
 ) -> RadialIntegralsResult:
     """Compute canonical complex E1 and E2 radial integrals in Bohr / Bohr^2."""
     if not mt._handle or not tm._handle:
@@ -117,6 +120,16 @@ def compute_radial_integrals(
     finally:
         lib.taris_free_radial_integrals(ctypes.c_void_p(handle))
 
+    s02_val = float(s02)
+    if not (0.0 < s02_val <= 2.0):
+        raise ValueError(f"s02 must be in (0, 2.0], got {s02}")
+    if s02_val != 1.0:
+        scale = float(np.sqrt(s02_val))
+        e1 = e1 * scale
+        e2 = e2 * scale
+        e1_so = e1_so * scale
+        e2_so = e2_so * scale
+
     return RadialIntegralsResult(
         spectroscopy=spec_enum,
         level_label=level,
@@ -128,4 +141,5 @@ def compute_radial_integrals(
         e2=e2,
         e1_so=e1_so,
         e2_so=e2_so,
+        s02=s02_val,
     )

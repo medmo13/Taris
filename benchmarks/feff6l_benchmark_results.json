@@ -1,7 +1,7 @@
 {
   "natoms": 55,
-  "feff_wall_s": 0.08711996300553437,
-  "taris_wall_s": 0.6422874300042167,
+  "feff_wall_s": 0.14965660095913336,
+  "taris_wall_s": 1.6109595409943722,
   "feff_abs_rmt_ang": 1.289,
   "feff_bulk_rmt_ang": 1.275,
   "taris_abs_rmt_ang": 1.2763277400417181,
