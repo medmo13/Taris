@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "taris"
-version = "0.1.4"
+version = "0.1.5"
 description = "Relativistic C++20, CUDA, and Python scattering T-matrix, optical self-energy, and radial integral engine"
 readme = "README.md"
 license = {text = "GPL-3.0-or-later"}
@@ -17,7 +17,11 @@ dependencies = ["numpy>=1.24"]
 [project.optional-dependencies]
 ase = ["ase>=3.22"]
 hdf5 = ["h5py>=3.8"]
-all = ["ase>=3.22", "h5py>=3.8"]
+tui = ["textual>=0.85"]
+all = ["ase>=3.22", "h5py>=3.8", "textual>=0.85"]
+
+[project.scripts]
+taris = "taris.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["python"]

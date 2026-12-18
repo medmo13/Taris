@@ -3,7 +3,7 @@
   <br/><br/>
   <a href="https://github.com/medmo13/Taris/actions/workflows/ci.yml"><img src="https://github.com/medmo13/Taris/actions/workflows/ci.yml/badge.svg" alt="CI"/></a>
   <a href="https://github.com/medmo13/Taris/actions/workflows/docs.yml"><img src="https://github.com/medmo13/Taris/actions/workflows/docs.yml/badge.svg" alt="Docs"/></a>
-  <a href="https://github.com/medmo13/Taris/releases/tag/v0.1.4"><img src="https://img.shields.io/badge/release-v0.1.4-0ea5e9.svg" alt="Release v0.1.4"/></a>
+  <a href="https://github.com/medmo13/Taris/releases/tag/v0.1.5"><img src="https://img.shields.io/badge/release-v0.1.5-0ea5e9.svg" alt="Release v0.1.5"/></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-blue.svg" alt="License: GPL v3"/></a>
   <img src="https://img.shields.io/badge/C%2B%2B-20%20%7C%20C23%20ABI-00599C.svg" alt="C++20"/>
   <img src="https://img.shields.io/badge/CUDA-Optional%20GPU-76B900.svg" alt="CUDA Optional"/>
@@ -103,6 +103,19 @@ print("E1 dipole matrix:   ", res.radial.e1)
 
 ---
 
+## Interactive Terminal UI (`taris[tui]`)
+
+For SSH workstations and HPC login nodes, install the optional Python **Textual** extra and launch the interactive terminal workbench:
+
+```bash
+pip install "taris[tui]"
+taris tui                      # or: python3 -m taris tui --preset ped
+```
+
+Features include a full general **Structure & Surface Builder** (any crystal or `.cif`/`.vasp`/`.extxyz`/`.json` atomic file, arbitrary `(h,k,l)` surface cleaving, all 5 cluster shapes — `hemisphere`, `lower_hemisphere`, `sphere`, `cylinder`, `cone` — general absorber selectors, stackable adsorbates/adatoms, vacancies, substitutionals, interstitials, layer relaxation, and Voronoi `Z=0` empty spheres with undo/reset), live 24-bit half-block ray-traced 3D cluster preview, prototype muffin-tin & BO empty-sphere Unicode Braille plots, T-matrix telemetry (`l_max`, `V0`, unitarity, GPU VRAM & promoted $\ell > 14$), and one-key export to exact reproducible `.py`, HDF5, `MsSpec`, `EDAC`, `MSCD`, `.extxyz`, and ray-traced `.png`.
+
+---
+
 ## Surface Modeling, Empty Spheres & 3D Visualization
 
 Build surface clusters cleanly from ASE slabs, pack Voronoi/Delaunay $Z=0$ empty spheres with Bayesian Optimization, save/load `.extxyz` or `.json`, and inspect structures visually (with global/context controls for headless batch jobs):
@@ -171,7 +184,7 @@ If you use `Taris` in academic research, please cite [CITATION.cff](CITATION.cff
   author       = {Benaissa, Mohammed},
   title        = {Taris: Relativistic Scattering T-Matrix, Optical Self-Energy, and Radial Integral Engine},
   year         = {2026},
-  version      = {0.1.4},
+  version      = {0.1.5},
   url          = {https://github.com/medmo13/Taris},
   license      = {GPL-3.0-or-later}
 }

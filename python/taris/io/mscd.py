@@ -57,14 +57,23 @@ def write_phase_file(
         "",
         f"{nk:9d}{nl:9d}",
     ]
-    body = []
-    for ik in range(nk):
-        vals = ph_arr[ik]
-        first_chunk = "  ".join(f"{v:14.6e}" for v in vals[:4])
-        body.append(f"{k_arr[ik]:9.4f}  {first_chunk}")
-        for idx in range(4, nl, 4):
-            chunk = "  ".join(f"{v:14.6e}" for v in vals[idx : idx + 4])
-            body.append(" " * 11 + chunk)
+    body: list[str] = []
+    first_n = min(4, nl)
+    first_fmt = "%9.4f  " + "  ".join(["%14.6e"] * first_n)
+    cont_fmt_4 = " " * 11 + "  ".join(["%14.6e"] * 4)
+    k_list = k_arr.tolist()
+    ph_list = ph_arr.tolist()
+    if nl <= 4:
+        body.extend(first_fmt % (kv, *row) for kv, row in zip(k_list, ph_list))
+    else:
+        chunk_specs = [
+            (idx, cont_fmt_4 if (idx + 4 <= nl) else (" " * 11 + "  ".join(["%14.6e"] * (nl - idx))))
+            for idx in range(4, nl, 4)
+        ]
+        for kv, row in zip(k_list, ph_list):
+            body.append(first_fmt % (kv, *row[:4]))
+            for idx, cfmt in chunk_specs:
+                body.append(cfmt % tuple(row[idx : idx + 4]))
     pathlib.Path(path).write_text("\n".join(header + body) + "\n", encoding="utf-8")
 
 
@@ -125,12 +134,21 @@ def write_radma_file(
         "            k     R(li+1)    phase(li+1)" + ("     R(li-1)    phase(li-1)" if has_lm1 else ""),
         "",
     ]
-    body = []
-    for ik in range(nk):
-        if has_lm1:
-            body.append(
-                f"{k_arr[ik]:13.4f} {rp1[ik]:14.5e} {pp1[ik]:11.4f} {rm1[ik]:14.5e} {pm1[ik]:11.4f}"
+    if has_lm1:
+        fmt_mod = "%13.4f %14.5e %11.4f %14.5e %11.4f".__mod__
+        body = list(
+            map(
+                fmt_mod,
+                zip(
+                    k_arr.tolist(),
+                    rp1.tolist(),
+                    pp1.tolist(),
+                    rm1.tolist(),
+                    pm1.tolist(),
+                ),
             )
-        else:
-            body.append(f"{k_arr[ik]:13.4f} {rp1[ik]:14.5e} {pp1[ik]:11.4f}")
+        )
+    else:
+        fmt_mod = "%13.4f %14.5e %11.4f".__mod__
+        body = list(map(fmt_mod, zip(k_arr.tolist(), rp1.tolist(), pp1.tolist())))
     pathlib.Path(path).write_text("\n".join(header + body) + "\n", encoding="utf-8")

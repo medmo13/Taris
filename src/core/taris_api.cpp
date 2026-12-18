@@ -778,4 +778,137 @@ int taris_gpu_device_info(
     return 0;
 }
 
+size_t taris_mt_total_proto_nr(const taris_mt_t* mt) {
+    if (!mt) return 0;
+    size_t total = 0;
+    for (const auto& proto : mt->model.prototypes) {
+        total += proto.r.size();
+    }
+    return total;
+}
+
+int taris_mt_unpack_bulk(
+    const taris_mt_t* mt,
+    int64_t* out_atom_to_proto,
+    int* out_proto_z,
+    double* out_proto_r_mt,
+    double* out_proto_r_ws,
+    size_t* out_proto_nr,
+    size_t* out_proto_offsets,
+    double* out_r_bohr,
+    double* out_rho_rad,
+    double* out_v_coul_ry) {
+    if (!mt) return 1;
+    const auto& a2p = mt->model.atom_to_proto;
+    if (out_atom_to_proto) {
+        const size_t n_atoms = a2p.size();
+        for (size_t i = 0; i < n_atoms; ++i) {
+            out_atom_to_proto[i] = static_cast<int64_t>(a2p[i]);
+        }
+    }
+    const auto& protos = mt->model.prototypes;
+    const size_t n_proto = protos.size();
+    size_t offset = 0;
+    if (out_proto_offsets) out_proto_offsets[0] = 0;
+    const bool copy_arrays = (out_r_bohr != nullptr) || (out_rho_rad != nullptr) || (out_v_coul_ry != nullptr);
+    for (size_t p = 0; p < n_proto; ++p) {
+        const auto& proto = protos[p];
+        const size_t nr = proto.r.size();
+        if (out_proto_z) out_proto_z[p] = proto.z;
+        if (out_proto_r_mt) out_proto_r_mt[p] = proto.r_mt_bohr;
+        if (out_proto_r_ws) out_proto_r_ws[p] = proto.r_ws_bohr;
+        if (out_proto_nr) out_proto_nr[p] = nr;
+        if (copy_arrays && nr > 0) {
+            const size_t bytes = nr * sizeof(double);
+            if (out_r_bohr) std::memcpy(out_r_bohr + offset, proto.r.data(), bytes);
+            if (out_rho_rad) std::memcpy(out_rho_rad + offset, proto.rho_rad.data(), bytes);
+            if (out_v_coul_ry) std::memcpy(out_v_coul_ry + offset, proto.v_coul_ry.data(), bytes);
+        }
+        offset += nr;
+        if (out_proto_offsets) out_proto_offsets[p + 1] = offset;
+    }
+    return 0;
+}
+
+int taris_tmatrix_unpack_bulk(
+    const taris_tmat_t* tm,
+    int stride,
+    double* out_k_eff_re,
+    double* out_k_eff_im,
+    double* out_v0_re,
+    double* out_v0_im,
+    int* out_lmax_used,
+    double* out_t_re,
+    double* out_t_im,
+    double* out_t_minus_re,
+    double* out_t_minus_im,
+    double* out_delta_re,
+    double* out_delta_im,
+    double* out_delta_minus_re,
+    double* out_delta_minus_im) {
+    if (!tm) return 1;
+    const auto& sol = tm->sol;
+    const int n_e = sol.n_energies;
+    const int n_p = sol.n_prototypes;
+    const bool want_ch =
+        out_t_re || out_t_im || out_t_minus_re || out_t_minus_im ||
+        out_delta_re || out_delta_im || out_delta_minus_re || out_delta_minus_im;
+    if (want_ch && stride < (sol.max_l_global + 1)) {
+        return 1;
+    }
+    if (out_k_eff_re || out_k_eff_im) {
+        for (int ie = 0; ie < n_e; ++ie) {
+            const auto& k = sol.k_eff_per_energy[static_cast<size_t>(ie)];
+            if (out_k_eff_re) out_k_eff_re[ie] = k.real();
+            if (out_k_eff_im) out_k_eff_im[ie] = k.imag();
+        }
+    }
+    if (out_v0_re || out_v0_im) {
+        for (int ie = 0; ie < n_e; ++ie) {
+            const auto& v0 = sol.v0_ry_per_energy[static_cast<size_t>(ie)];
+            if (out_v0_re) out_v0_re[ie] = v0.real();
+            if (out_v0_im) out_v0_im[ie] = v0.imag();
+        }
+    }
+    if (!out_lmax_used && !want_ch) {
+        return 0;
+    }
+    const size_t n_entries = static_cast<size_t>(n_e) * static_cast<size_t>(n_p);
+    const size_t ustride = want_ch ? static_cast<size_t>(stride) : 0;
+    for (size_t idx = 0; idx < n_entries; ++idx) {
+        const auto& entry = sol.table[idx];
+        if (out_lmax_used) out_lmax_used[idx] = entry.lmax_used;
+        if (want_ch) {
+            const size_t n_ch = entry.channels.size();
+            if (n_ch > ustride) return 1;
+            const size_t base = idx * ustride;
+            for (size_t l = 0; l < n_ch; ++l) {
+                const auto& ch = entry.channels[l];
+                const size_t pos = base + l;
+                if (out_t_re) out_t_re[pos] = ch.t.real();
+                if (out_t_im) out_t_im[pos] = ch.t.imag();
+                if (out_t_minus_re) out_t_minus_re[pos] = ch.t_minus.real();
+                if (out_t_minus_im) out_t_minus_im[pos] = ch.t_minus.imag();
+                if (out_delta_re) out_delta_re[pos] = ch.delta.real();
+                if (out_delta_im) out_delta_im[pos] = ch.delta.imag();
+                if (out_delta_minus_re) out_delta_minus_re[pos] = ch.delta_minus.real();
+                if (out_delta_minus_im) out_delta_minus_im[pos] = ch.delta_minus.imag();
+            }
+            if (n_ch < ustride) {
+                const size_t pad = ustride - n_ch;
+                const size_t tail = base + n_ch;
+                if (out_t_re) std::fill_n(out_t_re + tail, pad, 0.0);
+                if (out_t_im) std::fill_n(out_t_im + tail, pad, 0.0);
+                if (out_t_minus_re) std::fill_n(out_t_minus_re + tail, pad, 0.0);
+                if (out_t_minus_im) std::fill_n(out_t_minus_im + tail, pad, 0.0);
+                if (out_delta_re) std::fill_n(out_delta_re + tail, pad, 0.0);
+                if (out_delta_im) std::fill_n(out_delta_im + tail, pad, 0.0);
+                if (out_delta_minus_re) std::fill_n(out_delta_minus_re + tail, pad, 0.0);
+                if (out_delta_minus_im) std::fill_n(out_delta_minus_im + tail, pad, 0.0);
+            }
+        }
+    }
+    return 0;
+}
+
 }  // extern "C"

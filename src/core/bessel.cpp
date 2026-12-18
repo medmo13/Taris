@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
-#include <vector>
 
 namespace taris::detail {
 
@@ -53,25 +52,25 @@ int spherical_bessel_jy_impl(
         const int m_start = lmax + extra;
         double f_next = 0.0;
         double f_curr = 1e-30;
-        std::vector<double> tmp(static_cast<size_t>(lmax + 1), 0.0);
+        double tmp[65] = {};
         for (int l = m_start; l >= 1; --l) {
             double f_prev = static_cast<double>(2 * l + 1) * inv_x * f_curr - f_next;
             if (std::abs(f_prev) > 1e150) {
                 f_prev *= 1e-150;
                 f_curr *= 1e-150;
                 for (int k = l; k <= lmax; ++k) {
-                    tmp[static_cast<size_t>(k)] *= 1e-150;
+                    tmp[k] *= 1e-150;
                 }
             }
             if (l - 1 <= lmax) {
-                tmp[static_cast<size_t>(l - 1)] = f_prev;
+                tmp[l - 1] = f_prev;
             }
             f_next = f_curr;
             f_curr = f_prev;
         }
         const double scale = j0_exact / tmp[0];
         for (int l = 0; l <= lmax; ++l) {
-            out_j[l] = tmp[static_cast<size_t>(l)] * scale;
+            out_j[l] = tmp[l] * scale;
         }
     } else {
         /* Extra head-room when x <= lmax + 8 */
@@ -79,25 +78,25 @@ int spherical_bessel_jy_impl(
         const int m_start = lmax + extra;
         double f_next = 0.0;
         double f_curr = 1e-200;
-        std::vector<double> tmp(static_cast<size_t>(lmax + 1), 0.0);
+        double tmp[65] = {};
         for (int l = m_start; l >= 1; --l) {
             double f_prev = static_cast<double>(2 * l + 1) * inv_x * f_curr - f_next;
             if (std::abs(f_prev) > 1e150) {
                 f_prev *= 1e-150;
                 f_curr *= 1e-150;
                 for (int k = l; k <= lmax; ++k) {
-                    tmp[static_cast<size_t>(k)] *= 1e-150;
+                    tmp[k] *= 1e-150;
                 }
             }
             if (l - 1 <= lmax) {
-                tmp[static_cast<size_t>(l - 1)] = f_prev;
+                tmp[l - 1] = f_prev;
             }
             f_next = f_curr;
             f_curr = f_prev;
         }
         const double scale = j0_exact / tmp[0];
         for (int l = 0; l <= lmax; ++l) {
-            out_j[l] = tmp[static_cast<size_t>(l)] * scale;
+            out_j[l] = tmp[l] * scale;
         }
     }
 
@@ -144,11 +143,10 @@ int complex_bessel_jy_impl(
         return 2;
     }
 
-    const int n_out = lmax + 1;
-    std::vector<std::complex<double>> j(static_cast<size_t>(n_out));
-    std::vector<std::complex<double>> y(static_cast<size_t>(n_out));
-    std::vector<std::complex<double>> dj(static_cast<size_t>(n_out));
-    std::vector<std::complex<double>> dy(static_cast<size_t>(n_out));
+    std::complex<double> j[65];
+    std::complex<double> y[65];
+    std::complex<double> dj[65];
+    std::complex<double> dy[65];
 
     const std::complex<double> inv_z = 1.0 / z;
     const std::complex<double> sin_z = std::sin(z);
@@ -159,9 +157,7 @@ int complex_bessel_jy_impl(
     if (lmax >= 1) {
         y[1] = (y[0] - sin_z) * inv_z;
         for (int l = 1; l < lmax; ++l) {
-            y[static_cast<size_t>(l + 1)] =
-                static_cast<double>(2 * l + 1) * inv_z * y[static_cast<size_t>(l)] -
-                y[static_cast<size_t>(l - 1)];
+            y[l + 1] = static_cast<double>(2 * l + 1) * inv_z * y[l] - y[l - 1];
         }
     }
 
@@ -184,7 +180,7 @@ int complex_bessel_jy_impl(
         const int m_start = lmax + extra;
         std::complex<double> f_next(0.0, 0.0);
         std::complex<double> f_curr(1e-200, 0.0);
-        std::vector<std::complex<double>> tmp(static_cast<size_t>(n_out), std::complex<double>(0.0, 0.0));
+        std::complex<double> tmp[65] = {};
         for (int l = m_start; l >= 1; --l) {
             std::complex<double> f_prev =
                 static_cast<double>(2 * l + 1) * inv_z * f_curr - f_next;
@@ -193,11 +189,11 @@ int complex_bessel_jy_impl(
                 f_prev *= 1e-150;
                 f_curr *= 1e-150;
                 for (int k = l; k <= lmax; ++k) {
-                    tmp[static_cast<size_t>(k)] *= 1e-150;
+                    tmp[k] *= 1e-150;
                 }
             }
             if (l - 1 <= lmax) {
-                tmp[static_cast<size_t>(l - 1)] = f_prev;
+                tmp[l - 1] = f_prev;
             }
             f_next = f_curr;
             f_curr = f_prev;
@@ -207,28 +203,27 @@ int complex_bessel_jy_impl(
                 ? (j0_exact / tmp[0])
                 : (j1_exact / tmp[1]);
         for (int l = 0; l <= lmax; ++l) {
-            j[static_cast<size_t>(l)] = tmp[static_cast<size_t>(l)] * scale;
+            j[l] = tmp[l] * scale;
         }
 
         dj[0] = -j[1];
         dy[0] = -y[1];
         for (int l = 1; l <= lmax; ++l) {
             const std::complex<double> lp1_z = static_cast<double>(l + 1) * inv_z;
-            dj[static_cast<size_t>(l)] = j[static_cast<size_t>(l - 1)] - lp1_z * j[static_cast<size_t>(l)];
-            dy[static_cast<size_t>(l)] = y[static_cast<size_t>(l - 1)] - lp1_z * y[static_cast<size_t>(l)];
+            dj[l] = j[l - 1] - lp1_z * j[l];
+            dy[l] = y[l - 1] - lp1_z * y[l];
         }
     }
 
     for (int l = 0; l <= lmax; ++l) {
-        const size_t idx = static_cast<size_t>(l);
-        out_j_re[idx] = j[idx].real();
-        out_j_im[idx] = j[idx].imag();
-        out_y_re[idx] = y[idx].real();
-        out_y_im[idx] = y[idx].imag();
-        out_dj_re[idx] = dj[idx].real();
-        out_dj_im[idx] = dj[idx].imag();
-        out_dy_re[idx] = dy[idx].real();
-        out_dy_im[idx] = dy[idx].imag();
+        out_j_re[l] = j[l].real();
+        out_j_im[l] = j[l].imag();
+        out_y_re[l] = y[l].real();
+        out_y_im[l] = y[l].imag();
+        out_dj_re[l] = dj[l].real();
+        out_dj_im[l] = dj[l].imag();
+        out_dy_re[l] = dy[l].real();
+        out_dy_im[l] = dy[l].imag();
     }
     return 0;
 }

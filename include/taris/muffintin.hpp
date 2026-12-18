@@ -71,6 +71,38 @@ void eval_exchange_correlation(
     double* out_im_mag_ry);
 
 /**
+ * Exact closed-form imaginary part (absorption magnitude >= 0, Ry) of the
+ * single-pole Hedin-Lundqvist plasmon-pole self-energy.
+ */
+double eval_hl_imag_analytic(double rs, double e_above_ef_ry);
+
+/**
+ * Per-energy Chebyshev table for Re Sigma_HL(rs, E) on [rs_min, rs_max].
+ * When the plasmon-threshold cusp rs_c lies inside (rs_min, rs_max), the
+ * table splits at u_c = ln(rs_c) with quadratic stretching u = u_c -/+ s^2,
+ * making Re Sigma_HL smooth to < 1e-6 Ry with <= 72 exact evaluations.
+ */
+struct HlEnergyTable {
+    static constexpr int kMaxCoeffs = 48;
+    double e_above_ef_ry = 0.0;
+    double rs_min = 0.0;
+    double rs_max = 0.0;
+    double u_min = 0.0;
+    double u_max = 0.0;
+    bool has_cusp = false;
+    double u_cusp = 0.0;
+    int n_left = 0;
+    double s_left_max = 0.0;
+    double c_left[kMaxCoeffs] = {};
+    int n_right = 0;
+    double s_right_max = 0.0;
+    double c_right[kMaxCoeffs] = {};
+};
+
+HlEnergyTable build_hl_energy_table(double e_above_ef_ry, double rs_min, double rs_max);
+double eval_hl_real_fast(const HlEnergyTable& tbl, double rs);
+
+/**
  * Perform exact Mattheiss Lowdin alpha_0 spherical average of radial table f(s)
  * centered at distance d_ij onto target radial grid r_target:
  *   f_avg(r) = (1 / (2 r d)) * int_{|d-r|}^{d+r} s * f(s) ds   (if is_rho_rad == false)

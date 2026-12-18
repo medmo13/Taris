@@ -550,6 +550,73 @@ taris_tmat_t* taris_compute_tmatrix_v2(
     taris_telemetry_t* out_tel,
     int* out_err);
 
+/* =========================================================================
+ * Bulk Contiguous Getters (additive, v0.1.4 ABI compatible)
+ * ========================================================================= */
+
+/**
+ * Return the sum of radial grid lengths across all muffin-tin prototypes.
+ */
+size_t taris_mt_total_proto_nr(const taris_mt_t* mt);
+
+/**
+ * Bulk-unpack muffin-tin site mapping and prototype metadata/arrays in one call.
+ * Any output pointer may be NULL to skip writing it.
+ *   out_atom_to_proto : length n_atoms
+ *   out_proto_z       : length n_prototypes
+ *   out_proto_r_mt    : length n_prototypes
+ *   out_proto_r_ws    : length n_prototypes
+ *   out_proto_nr      : length n_prototypes
+ *   out_proto_offsets : length n_prototypes + 1 (CSR offsets into packed arrays)
+ *   out_r_bohr        : length taris_mt_total_proto_nr(mt)
+ *   out_rho_rad       : length taris_mt_total_proto_nr(mt)
+ *   out_v_coul_ry     : length taris_mt_total_proto_nr(mt)
+ * Returns 0 on success, non-zero on invalid handle.
+ */
+int taris_mt_unpack_bulk(
+    const taris_mt_t* mt,
+    int64_t* out_atom_to_proto,
+    int* out_proto_z,
+    double* out_proto_r_mt,
+    double* out_proto_r_ws,
+    size_t* out_proto_nr,
+    size_t* out_proto_offsets,
+    double* out_r_bohr,
+    double* out_rho_rad,
+    double* out_v_coul_ry);
+
+/**
+ * Bulk-unpack t-matrix metadata and scattering channels for all (energy, proto)
+ * entries in a single call. Any output pointer may be NULL to skip writing it.
+ *   stride                 : row stride per (ie, ip) entry; must be >= max_l_global + 1
+ *                            whenever any channel output pointer is non-NULL
+ *   out_k_eff_re/im        : length n_energies
+ *   out_v0_re/im           : length n_energies
+ *   out_lmax_used          : length n_energies * n_prototypes (row-major [ie * n_p + ip])
+ *   out_t_re/im            : length n_energies * n_prototypes * stride
+ *   out_t_minus_re/im      : length n_energies * n_prototypes * stride
+ *   out_delta_re/im        : length n_energies * n_prototypes * stride
+ *   out_delta_minus_re/im  : length n_energies * n_prototypes * stride
+ * Unused slots l in [lmax_used + 1, stride) are zero-filled.
+ * Returns 0 on success, non-zero on invalid handle or insufficient stride.
+ */
+int taris_tmatrix_unpack_bulk(
+    const taris_tmat_t* tm,
+    int stride,
+    double* out_k_eff_re,
+    double* out_k_eff_im,
+    double* out_v0_re,
+    double* out_v0_im,
+    int* out_lmax_used,
+    double* out_t_re,
+    double* out_t_im,
+    double* out_t_minus_re,
+    double* out_t_minus_im,
+    double* out_delta_re,
+    double* out_delta_im,
+    double* out_delta_minus_re,
+    double* out_delta_minus_im);
+
 #ifdef __cplusplus
 }
 #endif

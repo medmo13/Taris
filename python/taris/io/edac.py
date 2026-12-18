@@ -83,16 +83,27 @@ def write_phases(
     comp_l = comp.lower()
 
     lines = [f"{n_k} {units} {lmax} {mode_l} {comp_l}" if n_k > 1 else f"1 {lmax} {mode_l} {comp_l}"]
-    for ik in range(n_k):
-        row = [f"{k_arr[ik]:.8f}"] if n_k > 1 else []
-        for ic in range(n_c):
-            for l in range(nl):
-                val = d_arr[ik, ic, l]
-                if comp_l == "real":
-                    row.append(f"{float(np.real(val)):.10e}")
-                else:
-                    row.append(f"{float(np.real(val)):.10e} {float(np.imag(val)):.10e}")
-        lines.append(" ".join(row))
+    n_vals = n_c * nl
+    if comp_l == "real":
+        vals = np.real(d_arr).astype(np.float64, copy=False).reshape(n_k, n_vals)
+        val_fmt = " ".join(["%.10e"] * n_vals)
+        if n_k > 1:
+            row_fmt = "%.8f " + val_fmt
+            lines.extend(row_fmt % (kv, *rv) for kv, rv in zip(k_arr.tolist(), vals.tolist()))
+        else:
+            lines.extend(val_fmt % tuple(rv) for rv in vals.tolist())
+    else:
+        flat_re = np.real(d_arr).astype(np.float64, copy=False).reshape(n_k, n_vals)
+        flat_im = np.imag(d_arr).astype(np.float64, copy=False).reshape(n_k, n_vals)
+        interleaved = np.empty((n_k, 2 * n_vals), dtype=np.float64)
+        interleaved[:, 0::2] = flat_re
+        interleaved[:, 1::2] = flat_im
+        val_fmt = " ".join(["%.10e"] * (2 * n_vals))
+        if n_k > 1:
+            row_fmt = "%.8f " + val_fmt
+            lines.extend(row_fmt % (kv, *rv) for kv, rv in zip(k_arr.tolist(), interleaved.tolist()))
+        else:
+            lines.extend(val_fmt % tuple(rv) for rv in interleaved.tolist())
     pathlib.Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -116,11 +127,16 @@ def write_rmat(
         else f"1 regular2 {int(l0)}"
     )
     lines = [header]
-    for ik in range(n_k):
-        row = [f"{k_arr[ik]:.8f}"] if n_k > 1 else []
-        # EDAC order: column 0 = l0 + 1 (e1[ik, 1]), column 1 = l0 - 1 (e1[ik, 0])
-        for ch in (1, 0):
-            v = e1_arr[ik, ch]
-            row.append(f"{float(v.real):.10e} {float(v.imag):.10e}")
-        lines.append(" ".join(row))
+    # EDAC order: column 0 = l0 + 1 (e1[ik, 1]), column 1 = l0 - 1 (e1[ik, 0])
+    packed = np.empty((n_k, 4), dtype=np.float64)
+    packed[:, 0] = e1_arr[:, 1].real
+    packed[:, 1] = e1_arr[:, 1].imag
+    packed[:, 2] = e1_arr[:, 0].real
+    packed[:, 3] = e1_arr[:, 0].imag
+    if n_k > 1:
+        row_fmt = "%.8f %.10e %.10e %.10e %.10e"
+        lines.extend(row_fmt % (kv, *rv) for kv, rv in zip(k_arr.tolist(), packed.tolist()))
+    else:
+        row_fmt = "%.10e %.10e %.10e %.10e"
+        lines.extend(row_fmt % tuple(rv) for rv in packed.tolist())
     pathlib.Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")

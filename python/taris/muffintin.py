@@ -517,6 +517,43 @@ class MuffinTinResult:
             self._handle = 0
 
 
+_MT_BULK_CACHE: dict[int, tuple[object, object] | None] = {}
+_SIZE_T_DTYPE = np.dtype(f"u{ctypes.sizeof(ctypes.c_size_t)}")
+
+
+def _get_mt_bulk_fns(lib: ctypes.CDLL):
+    key = id(lib)
+    if key in _MT_BULK_CACHE:
+        return _MT_BULK_CACHE[key]
+    total_fn = getattr(lib, "taris_mt_total_proto_nr", None)
+    unpack_fn = getattr(lib, "taris_mt_unpack_bulk", None)
+    if total_fn is not None and unpack_fn is not None:
+        c_dbl_p = ctypes.POINTER(ctypes.c_double)
+        c_int_p = ctypes.POINTER(ctypes.c_int)
+        c_i64_p = ctypes.POINTER(ctypes.c_int64)
+        c_sz_p = ctypes.POINTER(ctypes.c_size_t)
+        total_fn.argtypes = [ctypes.c_void_p]
+        total_fn.restype = ctypes.c_size_t
+        unpack_fn.argtypes = [
+            ctypes.c_void_p,
+            c_i64_p,
+            c_int_p,
+            c_dbl_p,
+            c_dbl_p,
+            c_sz_p,
+            c_sz_p,
+            c_dbl_p,
+            c_dbl_p,
+            c_dbl_p,
+        ]
+        unpack_fn.restype = ctypes.c_int
+        pair: tuple[object, object] | None = (total_fn, unpack_fn)
+    else:
+        pair = None
+    _MT_BULK_CACHE[key] = pair
+    return pair
+
+
 def build_muffintin(
     cluster: Cluster,
     xc: str | int | XcType = "hl",
@@ -535,7 +572,15 @@ def build_muffintin(
     """Build Mattheiss overlapped muffin-tin potential for a Cluster (CPU OpenMP or CUDA sm_86 GPU)."""
     lib = get_lib()
     n = cluster.n_atoms
-    z_arr = np.ascontiguousarray(cluster.atomic_numbers, dtype=np.int32)
+    z_cache: dict[str, int] = {}
+    z_vals = []
+    for s in cluster.symbols:
+        zv = z_cache.get(s)
+        if zv is None:
+            zv = atomic_z_from_symbol(s)
+            z_cache[s] = zv
+        z_vals.append(zv)
+    z_arr = np.array(z_vals, dtype=np.int32)
     pos_b = np.ascontiguousarray(cluster.positions_bohr, dtype=np.float64)
     x_b = np.ascontiguousarray(pos_b[:, 0])
     y_b = np.ascontiguousarray(pos_b[:, 1])
@@ -621,14 +666,88 @@ def build_muffintin(
     if err.value != 0 or not handle:
         raise RuntimeError(f"taris_build_muffintin_v2 failed with code {err.value}")
 
+    n_atoms_out = int(lib.taris_mt_n_atoms(ctypes.c_void_p(handle)))
     n_proto = int(lib.taris_mt_n_prototypes(ctypes.c_void_p(handle)))
+    bulk_fns = _get_mt_bulk_fns(lib)
+    if bulk_fns is not None:
+        total_fn, unpack_fn = bulk_fns
+        c_dbl_p = ctypes.POINTER(ctypes.c_double)
+        c_int_p = ctypes.POINTER(ctypes.c_int)
+        c_i64_p = ctypes.POINTER(ctypes.c_int64)
+        c_sz_p = ctypes.POINTER(ctypes.c_size_t)
+        total_nr = int(total_fn(ctypes.c_void_p(handle)))
+        a2p = np.empty(n_atoms_out, dtype=np.int64)
+        proto_z = np.empty(n_proto, dtype=np.int32)
+        proto_r_mt = np.empty(n_proto, dtype=np.float64)
+        proto_r_ws = np.empty(n_proto, dtype=np.float64)
+        proto_offsets = np.empty(n_proto + 1, dtype=_SIZE_T_DTYPE)
+        r_all = np.empty(total_nr, dtype=np.float64)
+        rho_all = np.empty(total_nr, dtype=np.float64)
+        v_all = np.empty(total_nr, dtype=np.float64)
+        rc = unpack_fn(
+            ctypes.c_void_p(handle),
+            a2p.ctypes.data_as(c_i64_p),
+            proto_z.ctypes.data_as(c_int_p),
+            proto_r_mt.ctypes.data_as(c_dbl_p),
+            proto_r_ws.ctypes.data_as(c_dbl_p),
+            c_sz_p(),
+            proto_offsets.ctypes.data_as(c_sz_p),
+            r_all.ctypes.data_as(c_dbl_p) if total_nr > 0 else c_dbl_p(),
+            rho_all.ctypes.data_as(c_dbl_p) if total_nr > 0 else c_dbl_p(),
+            v_all.ctypes.data_as(c_dbl_p) if total_nr > 0 else c_dbl_p(),
+        )
+        if rc != 0:
+            raise RuntimeError(f"taris_mt_unpack_bulk failed with code {rc}")
+        res = MuffinTinResult(
+            n_atoms=n_atoms_out,
+            n_prototypes=n_proto,
+            atom_to_proto=a2p,
+            v_cons_ry=float(lib.taris_mt_v_cons_ry(ctypes.c_void_p(handle))),
+            rho_int=float(lib.taris_mt_rho_int(ctypes.c_void_p(handle))),
+            rs_int=float(lib.taris_mt_rs_int(ctypes.c_void_p(handle))),
+            ef_tr_ry=float(lib.taris_mt_ef_tr_ry(ctypes.c_void_p(handle))),
+            xc_mode=xc_enum,
+            prototypes=[],
+            _handle=int(handle),
+            telemetry=tel.to_dict(),
+        )
+        sym_cache: dict[int, str] = {}
+        z_list = proto_z.tolist()
+        rmt_list = proto_r_mt.tolist()
+        rws_list = proto_r_ws.tolist()
+        off_list = proto_offsets.tolist()
+        protos: list[PrototypePotential] = []
+        for p in range(n_proto):
+            z_val = z_list[p]
+            sym = sym_cache.get(z_val)
+            if sym is None:
+                sym = atomic_symbol_from_z(z_val)
+                sym_cache[z_val] = sym
+            s0 = off_list[p]
+            s1 = off_list[p + 1]
+            protos.append(
+                PrototypePotential(
+                    proto_index=p,
+                    z=z_val,
+                    symbol=sym,
+                    r_mt_bohr=rmt_list[p],
+                    r_ws_bohr=rws_list[p],
+                    r_bohr=r_all[s0:s1],
+                    rho_rad=rho_all[s0:s1],
+                    v_coul_ry=v_all[s0:s1],
+                    _parent=res,
+                )
+            )
+        res.prototypes = protos
+        return res
+
     a2p = np.array(
         [int(lib.taris_mt_atom_to_proto(ctypes.c_void_p(handle), i)) for i in range(n)],
         dtype=np.int64,
     )
 
     res = MuffinTinResult(
-        n_atoms=int(lib.taris_mt_n_atoms(ctypes.c_void_p(handle))),
+        n_atoms=n_atoms_out,
         n_prototypes=n_proto,
         atom_to_proto=a2p,
         v_cons_ry=float(lib.taris_mt_v_cons_ry(ctypes.c_void_p(handle))),

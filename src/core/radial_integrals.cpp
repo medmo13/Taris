@@ -24,25 +24,6 @@ int subshell_char_to_l(char ch) {
     }
 }
 
-/* 4th-order Gregory quadrature on uniform x = ln(r/r0) grid over [0, imax] */
-cd integrate_loggrid_complex(const std::vector<cd>& g, double h) {
-    const size_t n = g.size();
-    if (n < 2) return cd(0.0, 0.0);
-    if (n < 8) {
-        cd s = 0.5 * (g.front() + g.back());
-        for (size_t i = 1; i + 1 < n; ++i) s += g[i];
-        return s * h;
-    }
-    cd sum(0.0, 0.0);
-    sum += (9.0 / 24.0) * (g[0] + g[n - 1]);
-    sum += (28.0 / 24.0) * (g[1] + g[n - 2]);
-    sum += (23.0 / 24.0) * (g[2] + g[n - 3]);
-    for (size_t i = 3; i + 3 < n; ++i) {
-        sum += g[i];
-    }
-    return sum * h;
-}
-
 const atomic::OrbitalSolution* find_orbital(
     const atomic::AtomSolution& atom,
     int n0,
@@ -60,6 +41,7 @@ const atomic::OrbitalSolution* find_orbital(
     return fallback;
 }
 
+/* Single-pass 4th-order Gregory quadrature on uniform x = ln(r/r0) grid over [0, i_mt] */
 cd compute_multipole_overlap(
     const atomic::OrbitalSolution* orb,
     const std::vector<cd>& p_cont,
@@ -70,19 +52,38 @@ cd compute_multipole_overlap(
     int lambda_pow,
     bool include_small_q) {
     if (!orb || p_cont.size() < i_mt + 1) return cd(0.0, 0.0);
-    std::vector<cd> g(i_mt + 1);
-    for (size_t k = 0; k <= i_mt; ++k) {
-        const double rk = r[k];
+    const size_t n = i_mt + 1;
+    if (n < 2) return cd(0.0, 0.0);
+    const bool use_q = include_small_q && !orb->q.empty();
+    const size_t q_sz = q_cont.size();
+    const double* p_orb = orb->p.data();
+    const double* q_orb = use_q ? orb->q.data() : nullptr;
+    const cd* p_c = p_cont.data();
+    const cd* q_c = q_cont.data();
+    const double* rp = r.data();
+
+    auto eval_term = [&](size_t k) -> cd {
+        const double rk = rp[k];
         const double rpow = (lambda_pow == 1) ? (rk * rk) : (rk * rk * rk); /* dr = r dx => r^lambda * r */
-        double core_p = orb->p[k];
-        double core_q = (include_small_q && !orb->q.empty()) ? orb->q[k] : 0.0;
-        cd integrand = core_p * p_cont[k];
-        if (include_small_q && k < q_cont.size()) {
-            integrand += core_q * q_cont[k];
+        cd integrand = p_orb[k] * p_c[k];
+        if (q_orb && k < q_sz) {
+            integrand += q_orb[k] * q_c[k];
         }
-        g[k] = integrand * rpow;
+        return integrand * rpow;
+    };
+
+    if (n < 8) {
+        cd s = 0.5 * (eval_term(0) + eval_term(n - 1));
+        for (size_t k = 1; k + 1 < n; ++k) s += eval_term(k);
+        return s * h;
     }
-    return integrate_loggrid_complex(g, h);
+    cd sum = (9.0 / 24.0) * (eval_term(0) + eval_term(n - 1))
+           + (28.0 / 24.0) * (eval_term(1) + eval_term(n - 2))
+           + (23.0 / 24.0) * (eval_term(2) + eval_term(n - 3));
+    for (size_t k = 3; k + 3 < n; ++k) {
+        sum += eval_term(k);
+    }
+    return sum * h;
 }
 
 /* Statistical spin-averaged overlap when NR/SR is selected on a Dirac atom */

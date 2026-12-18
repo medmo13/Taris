@@ -1,0 +1,51 @@
+before_s,case,gen_s,ms_s,n_sites,panel,phase1_s,phase2_s,series,speedup_vs_ph1t,speedup_vs_phase1,speedup_vs_preopt,time_s,total_s
+4.642935,Cu55 37E (1T CPU),,,,a_opt,0.1914845659630373,0.19441568199545145,,,0.98,23.9×,,
+3.784397,Cu50 dis (1T CPU),,,,a_opt,0.21502556995255873,0.025784582016058266,,,8.34,147×,,
+120.0,Cu200 dis (1T CPU),,,,a_opt,2.2541595229995437,0.09563460102071986,,,23.57,>1255×,,
+282.5,Cu500 dis (14c OMP),,,,a_opt,1.2643996569677256,0.10076651099370793,,,12.55,2804×,,
+,Pure PHAGEN (1T),,,,b_cu55_37e,,,,1.0,,,63.143207996326964,
+,Pure PHAGEN (14-proc),,,,b_cu55_37e,,,,2.69,,,23.512415779492585,
+,"Pure FEFF10 (Seq, FSR)",,,,b_cu55_37e,,,,4.95,,,12.752576811006293,
+,Pure FEFF10 (MPI-4),,,,b_cu55_37e,,,,5.55,,,11.370081537985243,
+,Taris Phase-2 (CPU 1T),,,,b_cu55_37e,,,,324.78,,,0.19441568199545145,
+,Taris Phase-2 (GPU FP64*),,,,b_cu55_37e,,,,319.68,,,0.197521838999819,
+,Taris Phase-2 (CPU 14c),,,,b_cu55_37e,,,,509.64,,,0.1238971560378559,
+,Pure FEFF6L (2-proto),,,,b_cu55_37e,,,,469.73,,,0.1344254169962369,
+,Taris Phase-2 (GPU FP32),,,,b_cu55_37e,,,,742.69,,,0.08502003701869398,
+,Taris Phase-2 (Mixed TF32),,,,b_cu55_37e,,,,895.02,,,0.07054913300089538,
+,Taris Phase-2 (Tensor FP16),,,,b_cu55_37e,,,,814.58,,,0.07751658896449953,
+,MsSpec 21E Native 1T,7.214022834494244,1.8014413015043829,,c_e2e,,,,,,,,9.015464135998627
+,MsSpec 21E Taris OMP14,0.18194398697232828,1.461944555543596,,c_e2e,,,,,,,,1.6438885425159242
+,MsSpec 21E Taris GPU32,0.09926653749425896,1.068706543504959,,c_e2e,,,,,,,,1.167973080999218
+,EDAC Cu50 Native,0.2978102500201203,0.5549847799702547,,c_e2e,,,,,,,,0.852795029990375
+,EDAC Cu50 Taris GPU32,0.005579702032264322,0.49330935499165207,,c_e2e,,,,,,,,0.4988890570239164
+,MSCD 26k Taris GPU32,0.05708228296134621,0.44725777802523226,,c_e2e,,,,,,,,0.5043400609865785
+,FEFF10 MPI-4 XANES,11.370081537985243,2.080855243955739,,c_e2e,,,,,,,,13.450936781940982
+,FEFF6L Full EXAFS,0.1344254169962369,0.0,,c_e2e,,,,,,,,0.1344254169962369
+,,,,50,d_disordered,,,Pure PHAGEN (1T),,,,1.6768671550089493,
+,,,,200,d_disordered,,,Pure PHAGEN (1T),,,,6.165370383998379,
+,,,,500,d_disordered,,,Pure PHAGEN (1T),,,,33.42170095501933,
+,,,,50,d_disordered,,,Taris Phase-2 CPU 1T,,,,0.025784582016058266,
+,,,,200,d_disordered,,,Taris Phase-2 CPU 1T,,,,0.09563460102071986,
+,,,,500,d_disordered,,,Taris Phase-2 CPU 1T,,,,0.10132095002336428,
+,,,,1000,d_disordered,,,Taris Phase-2 CPU 1T,,,,0.7108290489995852,
+,,,,50,d_disordered,,,Taris Phase-2 GPU FP64*,,,,0.018597788002807647,
+,,,,200,d_disordered,,,Taris Phase-2 GPU FP64*,,,,0.08152293995954096,
+,,,,500,d_disordered,,,Taris Phase-2 GPU FP64*,,,,0.09498119703494012,
+,,,,1000,d_disordered,,,Taris Phase-2 GPU FP64*,,,,0.25501723896013573,
+,,,,50,d_disordered,,,Taris Phase-2 CPU 14c,,,,0.01109518198063597,
+,,,,200,d_disordered,,,Taris Phase-2 CPU 14c,,,,0.07493485999293625,
+,,,,500,d_disordered,,,Taris Phase-2 CPU 14c,,,,0.10076651099370793,
+,,,,1000,d_disordered,,,Taris Phase-2 CPU 14c,,,,0.2755296400282532,
+,,,,50,d_disordered,,,Taris Phase-2 GPU FP32,,,,0.017043972038663924,
+,,,,200,d_disordered,,,Taris Phase-2 GPU FP32,,,,0.031077380990609527,
+,,,,500,d_disordered,,,Taris Phase-2 GPU FP32,,,,0.0668993330327794,
+,,,,1000,d_disordered,,,Taris Phase-2 GPU FP32,,,,0.131241955969017,
+,,,,50,d_disordered,,,Taris Phase-2 Mixed (TF32),,,,0.009640139993280172,
+,,,,200,d_disordered,,,Taris Phase-2 Mixed (TF32),,,,0.03610125003615394,
+,,,,500,d_disordered,,,Taris Phase-2 Mixed (TF32),,,,0.03824937803437933,
+,,,,1000,d_disordered,,,Taris Phase-2 Mixed (TF32),,,,0.15962195699103177,
+,,,,50,d_disordered,,,Taris Phase-2 Tensor FP16,,,,0.009170227975118905,
+,,,,200,d_disordered,,,Taris Phase-2 Tensor FP16,,,,0.03490337304538116,
+,,,,500,d_disordered,,,Taris Phase-2 Tensor FP16,,,,0.05584541795542464,
+,,,,1000,d_disordered,,,Taris Phase-2 Tensor FP16,,,,0.14029231696622446,

@@ -79,26 +79,49 @@ def write_tmatrix_tl(
     nat = len(tl)
     ne = len(k_angs)
     k_arr = np.asarray(k_angs, dtype=np.complex128)
-    out_lines = [f"{nat:9d}{ne:9d}{itl:9d}{ipot:9d}{lmax_mode:9d}"]
-
-    for ie in range(ne):
-        lmax_row = [tl[ia][ie].shape[0] - 1 for ia in range(nat)]
-        for start in range(0, nat, 4):
-            chunk = lmax_row[start : start + 4]
-            out_lines.append("".join(f"{val:9d}" for val in chunk))
-        kr = float(k_arr[ie].real)
-        ki = float(k_arr[ie].imag)
-        for ia in range(nat):
-            out_lines.append(f"--------------------------  ATOM {ia + 1:3d}  -----------------------")
-            arr = np.asarray(tl[ia][ie], dtype=np.complex128)
-            arr2 = np.asarray(tl_spin[ia][ie], dtype=np.complex128) if tl_spin is not None else None
-            for l in range(arr.shape[0]):
-                base = f"   {kr:9.4f} {ki:9.4f}     {arr[l].real:13.6E}     {arr[l].imag:13.6E}"
-                if arr2 is not None:
-                    base += f"     {arr2[l].real:13.6E}     {arr2[l].imag:13.6E}"
-                out_lines.append(base)
-
-    pathlib.Path(path).write_text("\n".join(out_lines) + "\n", encoding="utf-8")
+    kre_list = k_arr.real.tolist()
+    kim_list = k_arr.imag.tolist()
+    atom_headers = [f"--------------------------  ATOM {ia + 1:3d}  -----------------------" for ia in range(nat)]
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(f"{nat:9d}{ne:9d}{itl:9d}{ipot:9d}{lmax_mode:9d}\n")
+        for ie in range(ne):
+            out_lines: list[str] = []
+            lmax_row = [tl[ia][ie].shape[0] - 1 for ia in range(nat)]
+            for start in range(0, nat, 4):
+                chunk = lmax_row[start : start + 4]
+                if len(chunk) == 4:
+                    out_lines.append("%9d%9d%9d%9d" % tuple(chunk))
+                else:
+                    out_lines.append("".join(f"{val:9d}" for val in chunk))
+            k_prefix = f"   {kre_list[ie]:9.4f} {kim_list[ie]:9.4f}     "
+            if tl_spin is None:
+                row_mod = (k_prefix + "%13.6E     %13.6E").__mod__
+                for ia in range(nat):
+                    out_lines.append(atom_headers[ia])
+                    raw = tl[ia][ie]
+                    arr = raw if (isinstance(raw, np.ndarray) and raw.dtype == np.complex128) else np.asarray(raw, dtype=np.complex128)
+                    out_lines.extend(map(row_mod, zip(arr.real.tolist(), arr.imag.tolist())))
+            else:
+                row_mod = (k_prefix + "%13.6E     %13.6E     %13.6E     %13.6E").__mod__
+                for ia in range(nat):
+                    out_lines.append(atom_headers[ia])
+                    raw = tl[ia][ie]
+                    raw2 = tl_spin[ia][ie]
+                    arr = raw if (isinstance(raw, np.ndarray) and raw.dtype == np.complex128) else np.asarray(raw, dtype=np.complex128)
+                    arr2 = raw2 if (isinstance(raw2, np.ndarray) and raw2.dtype == np.complex128) else np.asarray(raw2, dtype=np.complex128)
+                    out_lines.extend(
+                        map(
+                            row_mod,
+                            zip(
+                                arr.real.tolist(),
+                                arr.imag.tolist(),
+                                arr2.real.tolist(),
+                                arr2.imag.tolist(),
+                            ),
+                        )
+                    )
+            out_lines.append("")
+            fh.write("\n".join(out_lines))
 
 
 def read_cluster_clu(path: str | pathlib.Path) -> tuple[np.ndarray, np.ndarray, int]:
@@ -147,16 +170,21 @@ def write_cluster_clu(
     pos = np.asarray(positions_angstrom, dtype=np.float64)
     proto = np.asarray(proto_indices_1based, dtype=np.int64)
     n = pos.shape[0]
+    px = pos[:, 0].tolist()
+    py = pos[:, 1].tolist()
+    pz = pos[:, 2].tolist()
+    pr = proto.tolist()
+    sym_list = [s.strip()[:2] for s in symbols] if symbols is not None else ["X"] * n
+    z_list = np.asarray(atomic_numbers, dtype=np.int64).tolist() if atomic_numbers is not None else [0] * n
+    # Cols: 1..5 idx, 6..11 spaces (total 11 chars), 12..13 sym, 14..18 spaces (5), 19..20 Z (I2), 21..50 XYZ (3F10.4), 51..55 proto (I5)
+    fmt = "%5d      %2s     %2d%10.4f%10.4f%10.4f%5d"
     lines = [f"{int(ipha):31d}"]
-    for i in range(n):
-        sym = (symbols[i] if symbols is not None else "X").strip()[:2]
-        z_val = int(atomic_numbers[i]) if atomic_numbers is not None else 0
-        # Cols: 1..5 idx, 6..11 spaces (total 11 chars), 12..13 sym, 14..18 spaces (5), 19..20 Z (I2), 21..50 XYZ (3F10.4), 51..55 proto (I5)
-        lines.append(
-            f"{i + 1:5d}      {sym:>2s}     {z_val:2d}"
-            f"{pos[i, 0]:10.4f}{pos[i, 1]:10.4f}{pos[i, 2]:10.4f}{int(proto[i]):5d}"
-        )
-    pathlib.Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
+    lines.extend(
+        fmt % (i, sym, z_val, x, y, z, p)
+        for i, sym, z_val, x, y, z, p in zip(range(1, n + 1), sym_list, z_list, px, py, pz, pr)
+    )
+    lines.append("")
+    pathlib.Path(path).write_text("\n".join(lines), encoding="utf-8")
 
 
 def write_tmatrix_rad(
@@ -195,36 +223,56 @@ def write_tmatrix_rad(
             "-" * 55 + "+" + "-" * 82,
         ])
 
-    def _conv(raw_val: complex, t_val: complex, k_b: complex) -> complex:
-        if raw_val == 0.0 or abs(t_val) < 1e-30:
-            return 0.0 + 0.0j
-        val = np.conj((raw_val / t_val) * np.sqrt(k_b / np.pi))
-        # Match phagen_scf.f sqrt(dmxx * xe / pi / l_f) principal square-root branch (Re >= 0).
-        return -val if val.real < 0.0 else val
-
-    def _fmt_line(d0: complex, d1: complex, q0: complex, q1: complex, q2: complex, tag: str) -> str:
-        return (
-            f" {d0.real:12.5E} {d0.imag:12.5E}  {d1.real:12.5E} {d1.imag:12.5E}"
-            f"    {q0.real:12.5E} {q0.imag:12.5E}  {q1.real:12.5E} {q1.imag:12.5E}"
-            f"  {q2.real:12.5E} {q2.imag:12.5E}    {tag}"
-        )
+    def _conv_vec(raw_arr: np.ndarray, t_arr: np.ndarray, sqrt_k_pi: np.ndarray) -> np.ndarray:
+        raw = np.asarray(raw_arr, dtype=np.complex128)
+        tv = np.asarray(t_arr, dtype=np.complex128)
+        out = np.zeros_like(raw)
+        mask = (raw != 0.0) & (np.abs(tv) >= 1e-30)
+        if np.any(mask):
+            scale = np.broadcast_to(sqrt_k_pi, raw.shape)
+            val = np.conj((raw[mask] / tv[mask]) * scale[mask])
+            out[mask] = np.where(val.real < 0.0, -val, val)
+        return out
 
     if spectroscopy.upper() != "LEED":
-        n_e = len(k_eff_bohr)
-        for ie in range(n_e):
-            kb = complex(k_eff_bohr[ie])
-            d0 = _conv(e1[ie, 0], t_e1[ie, 0], kb)
-            d1 = _conv(e1[ie, 1], t_e1[ie, 1], kb)
-            q0 = _conv(e2[ie, 0], t_e2[ie, 0], kb)
-            q1 = _conv(e2[ie, 1], t_e2[ie, 1], kb)
-            q2 = _conv(e2[ie, 2], t_e2[ie, 2], kb)
-            lines.append(_fmt_line(d0, d1, q0, q1, q2, "regular  "))
-            if rel_l == "so" and e1_so is not None and e2_so is not None and t_e1_so is not None and t_e2_so is not None:
-                ds0 = _conv(e1_so[ie, 0], t_e1_so[ie, 0], kb)
-                ds1 = _conv(e1_so[ie, 1], t_e1_so[ie, 1], kb)
-                qs0 = _conv(e2_so[ie, 0], t_e2_so[ie, 0], kb)
-                qs1 = _conv(e2_so[ie, 1], t_e2_so[ie, 1], kb)
-                qs2 = _conv(e2_so[ie, 2], t_e2_so[ie, 2], kb)
-                lines.append(_fmt_line(ds0, ds1, qs0, qs1, qs2, "spin-orbit"))
+        kb = np.asarray(k_eff_bohr, dtype=np.complex128)
+        n_e = kb.shape[0]
+        sqrt_k_pi = np.sqrt(kb / np.pi)[:, None]
+        reg_d = _conv_vec(e1, t_e1, sqrt_k_pi)
+        reg_q = _conv_vec(e2, t_e2, sqrt_k_pi)
+        reg_packed = np.empty((n_e, 10), dtype=np.float64)
+        reg_packed[:, 0:4:2] = reg_d.real
+        reg_packed[:, 1:4:2] = reg_d.imag
+        reg_packed[:, 4:10:2] = reg_q.real
+        reg_packed[:, 5:10:2] = reg_q.imag
+        reg_rows = reg_packed.tolist()
+        base_fmt = (
+            " %12.5E %12.5E  %12.5E %12.5E"
+            "    %12.5E %12.5E  %12.5E %12.5E"
+            "  %12.5E %12.5E    "
+        )
+        reg_fmt = base_fmt + "regular  "
+        has_so = (
+            rel_l == "so"
+            and e1_so is not None
+            and e2_so is not None
+            and t_e1_so is not None
+            and t_e2_so is not None
+        )
+        if has_so:
+            so_d = _conv_vec(e1_so, t_e1_so, sqrt_k_pi)
+            so_q = _conv_vec(e2_so, t_e2_so, sqrt_k_pi)
+            so_packed = np.empty((n_e, 10), dtype=np.float64)
+            so_packed[:, 0:4:2] = so_d.real
+            so_packed[:, 1:4:2] = so_d.imag
+            so_packed[:, 4:10:2] = so_q.real
+            so_packed[:, 5:10:2] = so_q.imag
+            so_rows = so_packed.tolist()
+            so_fmt = base_fmt + "spin-orbit"
+            for rr, sr in zip(reg_rows, so_rows):
+                lines.append(reg_fmt % tuple(rr))
+                lines.append(so_fmt % tuple(sr))
+        else:
+            lines.extend(reg_fmt % tuple(rr) for rr in reg_rows)
 
     pathlib.Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
