@@ -18,8 +18,8 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build g++
-          python3 -m pip install --upgrade pip numpy mpmath
+          sudo apt-get install -y cmake ninja-build g++ libopenblas-dev
+          python3 -m pip install --upgrade pip numpy mpmath scipy ase h5py matplotlib textual
       - name: Configure and build C++20 core (CPU/OpenMP)
         run: |
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DTARIS_ENABLE_CUDA=OFF
@@ -36,7 +36,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build g++
+          sudo apt-get install -y cmake ninja-build g++ libopenblas-dev
       - name: Build with ASan + UBSan
         run: |
           cmake -S . -B build_asan -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DTARIS_ENABLE_CUDA=OFF \
