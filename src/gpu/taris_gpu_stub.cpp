@@ -39,4 +39,20 @@ int compute_tmatrix_gpu(
     return 90; /* CUDA backend disabled / unavailable */
 }
 
+struct TMatrixDeviceCache {};
+
+int get_tmatrix_device_ptrs(
+    const cont::TMatrixSolution&,
+    TMatrixDeviceCache*&,
+    taris_tmat_device_view_t* out_view) {
+    if (out_view) {
+        *out_view = taris_tmat_device_view_t{};
+    }
+    return 90; /* CUDA backend disabled / unavailable */
+}
+
+void free_tmatrix_device_cache(TMatrixDeviceCache*& cache) {
+    cache = nullptr;
+}
+
 }  // namespace taris::gpu

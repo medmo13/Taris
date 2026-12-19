@@ -9,6 +9,7 @@
 #include <cmath>
 #include <complex>
 #include <cstring>
+#include <mutex>
 #include <new>
 
 struct taris_atom_s {
@@ -21,6 +22,10 @@ struct taris_mt_s {
 
 struct taris_tmat_s {
     taris::cont::TMatrixSolution sol;
+    mutable std::mutex device_mtx;
+    mutable taris::gpu::TMatrixDeviceCache* device_cache = nullptr;
+
+    explicit taris_tmat_s(taris::cont::TMatrixSolution&& s) : sol(std::move(s)) {}
 };
 
 struct taris_rad_s {
@@ -589,12 +594,14 @@ taris_tmat_t* taris_compute_tmatrix_v2(
         out_tel->peak_vram_mb = peak_vram_mb;
         out_tel->max_unitarity_err = max_u;
     }
-    auto* handle = new (std::nothrow) taris_tmat_t{std::move(sol)};
+    auto* handle = new (std::nothrow) taris_tmat_t(std::move(sol));
     if (!handle && out_err) *out_err = -1;
     return handle;
 }
 
 void taris_free_tmatrix(taris_tmat_t* tm) {
+    if (!tm) return;
+    taris::gpu::free_tmatrix_device_cache(tm->device_cache);
     delete tm;
 }
 
@@ -924,6 +931,15 @@ int taris_tmatrix_unpack_bulk(
         }
     }
     return 0;
+}
+
+int taris_tmatrix_get_device_ptrs(
+    const taris_tmat_t* tm,
+    taris_tmat_device_view_t* out_view) {
+    if (!tm || !out_view) return 1;
+    *out_view = taris_tmat_device_view_t{};
+    std::lock_guard<std::mutex> lock(tm->device_mtx);
+    return taris::gpu::get_tmatrix_device_ptrs(tm->sol, tm->device_cache, out_view);
 }
 
 }  // extern "C"

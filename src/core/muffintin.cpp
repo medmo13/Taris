@@ -693,7 +693,7 @@ MuffinTinModel build_muffintin_model_ex(
 
     if (!std::isfinite(radius_overlapping) || radius_overlapping <= -1.0 ||
         !std::isfinite(hydrogen_radius_bohr) ||
-        !std::isfinite(alpha_xalpha) ||
+        !std::isfinite(alpha_xalpha) || alpha_xalpha < 0.0 ||
         !std::isfinite(proto_tol_bohr)) {
         if (out_err) *out_err = 1;
         return {};

@@ -26,6 +26,7 @@ from .descriptors import extract_descriptors
 from .imfp import resolve_imfp_angstrom
 from .io import edac as io_edac
 from .io import hdf5 as io_hdf5
+from .io import korringa as io_korringa
 from .io import mscd as io_mscd
 from .io import msspec as io_msspec
 from .muffintin import Cluster, MuffinTinResult, PrototypePotential, XcType, build_muffintin, parse_backend, parse_precision, parse_xc_mode
@@ -80,6 +81,21 @@ class TarisResult:
     def export_nomad(self, path: str | pathlib.Path | None = None) -> dict[str, Any]:
         """Generate a NOMAD Metainfo-compatible JSON archive dictionary."""
         return io_hdf5.export_nomad_archive_json(self, path=path)
+
+    def export_korringa(
+        self,
+        path: str | pathlib.Path,
+        *,
+        t_convention: str = "edac",
+        compressed: bool = True,
+    ) -> pathlib.Path:
+        """Export a self-describing `.npz` bundle (`taris.korringa_bundle/v1`) for `korringa (0.1.2)`."""
+        return io_korringa.export_korringa(
+            self,
+            path,
+            t_convention=t_convention,
+            compressed=compressed,
+        )
 
     def export_msspec(
         self,
@@ -428,21 +444,11 @@ class Calculator:
     def _serialize_to_npz(self, result: TarisResult) -> dict[str, np.ndarray]:
         mt = result.muffintin
         tm = result.tmatrix
-        n_e, n_p, nl = tm.n_energies, tm.n_prototypes, tm.max_l_global + 1
-        lmax_mat = np.zeros((n_e, n_p), dtype=np.int32)
-        t_arr = np.zeros((n_e, n_p, nl), dtype=np.complex128)
-        tm_arr = np.zeros((n_e, n_p, nl), dtype=np.complex128)
-        d_arr = np.zeros((n_e, n_p, nl), dtype=np.complex128)
-        dm_arr = np.zeros((n_e, n_p, nl), dtype=np.complex128)
-        for ie in range(n_e):
-            for ip in range(n_p):
-                ent = tm.table[ie][ip]
-                lu = ent.lmax_used + 1
-                lmax_mat[ie, ip] = ent.lmax_used
-                t_arr[ie, ip, :lu] = ent.t
-                tm_arr[ie, ip, :lu] = ent.t_minus
-                d_arr[ie, ip, :lu] = ent.delta
-                dm_arr[ie, ip, :lu] = ent.delta_minus
+        lmax_mat = tm.lmax_used
+        t_arr = tm.t_all
+        tm_arr = tm.t_minus_all
+        d_arr = tm.delta_all
+        dm_arr = tm.delta_minus_all
         arrs: dict[str, np.ndarray] = {
             "mt_scalars": np.array([mt.n_atoms, mt.n_prototypes, mt.v_cons_ry, mt.rho_int, mt.rs_int, mt.ef_tr_ry, int(mt.xc_mode)], dtype=np.float64),
             "atom_to_proto": np.asarray(mt.atom_to_proto, dtype=np.int64),
@@ -534,6 +540,11 @@ class Calculator:
                     )
                 )
             table.append(row)
+        lmax_c = np.ascontiguousarray(lmax_mat, dtype=np.int32)
+        t_c = np.ascontiguousarray(t_arr, dtype=np.complex128)
+        tm_c = np.ascontiguousarray(tm_arr, dtype=np.complex128)
+        d_c = np.ascontiguousarray(d_arr, dtype=np.complex128)
+        dm_c = np.ascontiguousarray(dm_arr, dtype=np.complex128)
         tm = TMatrixResult(
             energies_ev=np.asarray(arrs["energies_ev"], dtype=np.float64),
             energies_ry=np.asarray(arrs["energies_ry"], dtype=np.float64),
@@ -547,6 +558,13 @@ class Calculator:
             table=table,
             _handle=0,
             telemetry={},
+            ef_tr_ry=float(mt.ef_tr_ry),
+            v_cons_ry=float(mt.v_cons_ry),
+            _lmax_used_all=lmax_c,
+            _t_all=t_c,
+            _t_minus_all=tm_c,
+            _delta_all=d_c,
+            _delta_minus_all=dm_c,
         )
         rad = None
         if "rad_meta" in arrs:
@@ -669,6 +687,10 @@ class Calculator:
                 r_mt_angstrom=cl.r_mt_angstrom,
                 core_hole_fraction=chf,
                 overlap_override=cl.overlap_override,
+                z_surf_angstrom=cl.z_surf_angstrom,
+                temperature_K=cl.temperature_K,
+                debye_temp_K=cl.debye_temp_K,
+                metadata=dict(cl.metadata),
             )
 
         pot_params = {

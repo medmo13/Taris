@@ -522,7 +522,48 @@ def _load_lib() -> ctypes.CDLL:
     ]
     lib.taris_compute_tmatrix_v2.restype = c_void_p
 
+    if hasattr(lib, "taris_tmatrix_get_device_ptrs"):
+        lib.taris_tmatrix_get_device_ptrs.argtypes = [
+            c_void_p,
+            ctypes.POINTER(C_TarisTmatDeviceView),
+        ]
+        lib.taris_tmatrix_get_device_ptrs.restype = ctypes.c_int
+
     return lib
+
+
+class C_TarisTmatDeviceView(ctypes.Structure):
+    _fields_ = [
+        ("n_energies", ctypes.c_int),
+        ("n_prototypes", ctypes.c_int),
+        ("n_atoms", ctypes.c_int),
+        ("stride", ctypes.c_int),
+        ("device_id", ctypes.c_int),
+        ("d_k_eff", ctypes.c_void_p),
+        ("d_t_plus", ctypes.c_void_p),
+        ("d_t_minus", ctypes.c_void_p),
+        ("d_delta_plus", ctypes.c_void_p),
+        ("d_delta_minus", ctypes.c_void_p),
+        ("d_lmax_used", ctypes.c_void_p),
+        ("d_atom_to_proto", ctypes.c_void_p),
+    ]
+
+    def to_dict(self) -> dict[str, int | str | None]:
+        return {
+            "n_energies": int(self.n_energies),
+            "n_prototypes": int(self.n_prototypes),
+            "n_atoms": int(self.n_atoms),
+            "stride": int(self.stride),
+            "device_id": int(self.device_id),
+            "complex_dtype": "complex128",
+            "d_k_eff": int(self.d_k_eff) if self.d_k_eff else 0,
+            "d_t_plus": int(self.d_t_plus) if self.d_t_plus else 0,
+            "d_t_minus": int(self.d_t_minus) if self.d_t_minus else 0,
+            "d_delta_plus": int(self.d_delta_plus) if self.d_delta_plus else 0,
+            "d_delta_minus": int(self.d_delta_minus) if self.d_delta_minus else 0,
+            "d_lmax_used": int(self.d_lmax_used) if self.d_lmax_used else 0,
+            "d_atom_to_proto": int(self.d_atom_to_proto) if self.d_atom_to_proto else 0,
+        }
 
 
 class C_TarisTelemetry(ctypes.Structure):

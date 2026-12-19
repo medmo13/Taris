@@ -9,8 +9,8 @@ from typing import Sequence
 
 import numpy as np
 
-from ._lib import C_TarisTelemetry, get_lib
-from .constants import BOHR_TO_ANGSTROM, ANGSTROM_TO_BOHR, EV_TO_RY
+from ._lib import C_TarisTelemetry, C_TarisTmatDeviceView, get_lib
+from .constants import BOHR_TO_ANGSTROM, ANGSTROM_TO_BOHR, EV_TO_RY, RY_TO_EV
 from .muffintin import MuffinTinResult, parse_backend, parse_precision
 
 
@@ -125,9 +125,108 @@ class TMatrixResult:
     table: list[list[PrototypeTMatrix]]  # [ie][ip]
     _handle: int = field(repr=False)
     telemetry: dict[str, int | float | str] = field(default_factory=dict)
+    ef_tr_ry: float = 0.0
+    v_cons_ry: float = 0.0
+    _lmax_used_all: np.ndarray | None = field(default=None, repr=False)
+    _t_all: np.ndarray | None = field(default=None, repr=False)
+    _t_minus_all: np.ndarray | None = field(default=None, repr=False)
+    _delta_all: np.ndarray | None = field(default=None, repr=False)
+    _delta_minus_all: np.ndarray | None = field(default=None, repr=False)
 
     def get_t(self, energy_idx: int, proto_idx: int) -> np.ndarray:
         return self.table[energy_idx][proto_idx].t
+
+    def _materialize_bulk(self) -> None:
+        if (
+            self._lmax_used_all is not None
+            and self._t_all is not None
+            and self._t_minus_all is not None
+            and self._delta_all is not None
+            and self._delta_minus_all is not None
+        ):
+            return
+        n_e = int(self.n_energies)
+        n_p = int(self.n_prototypes)
+        nl = max(1, int(self.max_l_global) + 1)
+        lmax_mat = np.zeros((n_e, n_p), dtype=np.int32)
+        t_arr = np.zeros((n_e, n_p, nl), dtype=np.complex128)
+        tm_arr = np.zeros((n_e, n_p, nl), dtype=np.complex128)
+        d_arr = np.zeros((n_e, n_p, nl), dtype=np.complex128)
+        dm_arr = np.zeros((n_e, n_p, nl), dtype=np.complex128)
+        for ie in range(n_e):
+            for ip in range(n_p):
+                ent = self.table[ie][ip]
+                lu = ent.lmax_used + 1
+                lmax_mat[ie, ip] = ent.lmax_used
+                t_arr[ie, ip, :lu] = ent.t
+                tm_arr[ie, ip, :lu] = ent.t_minus
+                d_arr[ie, ip, :lu] = ent.delta
+                dm_arr[ie, ip, :lu] = ent.delta_minus if ent.delta_minus is not None else ent.delta
+        self._lmax_used_all = lmax_mat
+        self._t_all = t_arr
+        self._t_minus_all = tm_arr
+        self._delta_all = d_arr
+        self._delta_minus_all = dm_arr
+
+    @property
+    def k_tilde_angstrom(self) -> np.ndarray:
+        """Complex effective wavevector in canonical e^{+ikr} convention (Angstrom^-1)."""
+        return np.ascontiguousarray(self.k_eff / BOHR_TO_ANGSTROM, dtype=np.complex128)
+
+    @property
+    def lmax_used(self) -> np.ndarray:
+        """Per-(energy, prototype) angular-momentum cutoff array, int32 shape [n_e, n_p]."""
+        self._materialize_bulk()
+        assert self._lmax_used_all is not None
+        return self._lmax_used_all
+
+    @property
+    def t_all(self) -> np.ndarray:
+        """Contiguous t_l+ (or spin-averaged t_l) array, complex128 [n_e, n_p, max_l_global+1]."""
+        self._materialize_bulk()
+        assert self._t_all is not None
+        return self._t_all
+
+    @property
+    def t_minus_all(self) -> np.ndarray:
+        """Contiguous t_l- array (j=l-1/2 in SO; equals t_all in NR/SR), complex128 [n_e, n_p, max_l_global+1]."""
+        self._materialize_bulk()
+        assert self._t_minus_all is not None
+        return self._t_minus_all
+
+    @property
+    def delta_all(self) -> np.ndarray:
+        """Contiguous complex phase-shift delta_l+ array, complex128 [n_e, n_p, max_l_global+1]."""
+        self._materialize_bulk()
+        assert self._delta_all is not None
+        return self._delta_all
+
+    @property
+    def delta_minus_all(self) -> np.ndarray:
+        """Contiguous complex phase-shift delta_l- array, complex128 [n_e, n_p, max_l_global+1]."""
+        self._materialize_bulk()
+        assert self._delta_minus_all is not None
+        return self._delta_minus_all
+
+    @property
+    def v0_snell_ev(self) -> np.ndarray:
+        """Real inner-potential shift V_{0,snell}(E) in eV such that E_int = E_ext + V_{0,snell}(E)."""
+        return np.ascontiguousarray((float(self.ef_tr_ry) - np.real(self.v0_ry)) * RY_TO_EV, dtype=np.float64)
+
+    @property
+    def v_mt0_ev(self) -> float:
+        """Static interstitial muffin-tin zero V_cons in eV."""
+        return float(self.v_cons_ry * RY_TO_EV)
+
+    @property
+    def v0_ev(self) -> np.ndarray:
+        """Complex optical inner potential V0(E) in eV."""
+        return np.ascontiguousarray(self.v0_ry * RY_TO_EV, dtype=np.complex128)
+
+    @property
+    def ef_tr_ev(self) -> float:
+        """Interstitial Fermi/reference level E_{F,tr} in eV."""
+        return float(self.ef_tr_ry * RY_TO_EV)
 
     @property
     def imfp_angstrom(self) -> np.ndarray:
@@ -137,6 +236,23 @@ class TMatrixResult:
         mask = kim > 1e-15
         out[mask] = (0.5 / kim[mask]) * BOHR_TO_ANGSTROM
         return out
+
+    def device_ptrs(self) -> dict[str, int | str | None]:
+        """Return handle-owned CUDA device pointers (interleaved complex128) for zero-copy handoff.
+
+        Pointers stay valid until this `TMatrixResult` is freed (`_handle` released).
+        """
+        if not self._handle:
+            raise RuntimeError("TMatrixResult has no active C handle (freed or loaded from disk).")
+        lib = get_lib()
+        fn = getattr(lib, "taris_tmatrix_get_device_ptrs", None)
+        if fn is None:
+            raise RuntimeError("Loaded libtaris does not export taris_tmatrix_get_device_ptrs.")
+        view = C_TarisTmatDeviceView()
+        rc = int(fn(ctypes.c_void_p(self._handle), ctypes.byref(view)))
+        if rc != 0:
+            raise RuntimeError(f"taris_tmatrix_get_device_ptrs failed with code {rc}")
+        return view.to_dict()
 
     def __del__(self) -> None:
         handle = getattr(self, "_handle", None)
@@ -247,6 +363,11 @@ def compute_tmatrix(
         c_dbl_p = ctypes.POINTER(ctypes.c_double)
         c_int_p = ctypes.POINTER(ctypes.c_int)
         bulk_fn = _get_tmat_bulk_fn(lib)
+        lmax_bulk: np.ndarray | None = None
+        t_bulk: np.ndarray | None = None
+        tm_bulk: np.ndarray | None = None
+        d_bulk: np.ndarray | None = None
+        dm_bulk: np.ndarray | None = None
         if bulk_fn is not None:
             stride = max(1, max_l_glob + 1)
             k_re = np.empty(n_e, dtype=np.float64)
@@ -288,6 +409,11 @@ def compute_tmatrix(
             tm_all = tm_re + 1j * tm_im
             d_all = d_re + 1j * d_im
             dm_all = dm_re + 1j * dm_im
+            lmax_bulk = lmax_buf
+            t_bulk = t_all
+            tm_bulk = tm_all
+            d_bulk = d_all
+            dm_bulk = dm_all
             lmax_rows = lmax_buf.tolist()
             proto_cls = PrototypeTMatrix
             table = [
@@ -375,4 +501,11 @@ def compute_tmatrix(
         table=table,
         _handle=int(handle),
         telemetry=tel.to_dict(),
+        ef_tr_ry=float(mt.ef_tr_ry),
+        v_cons_ry=float(mt.v_cons_ry),
+        _lmax_used_all=lmax_bulk,
+        _t_all=t_bulk,
+        _t_minus_all=tm_bulk,
+        _delta_all=d_bulk,
+        _delta_minus_all=dm_bulk,
     )

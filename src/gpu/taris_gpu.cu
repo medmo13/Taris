@@ -2623,6 +2623,7 @@ int compute_tmatrix_gpu(
     out_sol.energies_ry = energies_ry;
     out_sol.n_energies = n_e;
     out_sol.n_prototypes = n_p;
+    out_sol.atom_to_proto.assign(mt.atom_to_proto.begin(), mt.atom_to_proto.end());
     out_sol.table.resize(static_cast<size_t>(n_e) * static_cast<size_t>(n_p));
     out_sol.k_eff_per_energy.resize(static_cast<size_t>(n_e));
     out_sol.v0_ry_per_energy.resize(static_cast<size_t>(n_e));
@@ -3224,6 +3225,139 @@ int compute_tmatrix_gpu(
         tel->peak_vram_mb = std::max(tel->peak_vram_mb, ctx.d_arena.peak_mb());
         tel->max_unitarity_err = max_u;
     }
+    return 0;
+}
+
+struct TMatrixDeviceCache {
+    void* d_slab = nullptr;
+    taris_tmat_device_view_t view{};
+};
+
+void free_tmatrix_device_cache(TMatrixDeviceCache*& cache) {
+    if (!cache) return;
+    if (cache->d_slab) {
+        cudaFree(cache->d_slab);
+        cache->d_slab = nullptr;
+    }
+    delete cache;
+    cache = nullptr;
+}
+
+int get_tmatrix_device_ptrs(
+    const cont::TMatrixSolution& sol,
+    TMatrixDeviceCache*& cache,
+    taris_tmat_device_view_t* out_view) {
+    if (!out_view) return 1;
+    *out_view = taris_tmat_device_view_t{};
+    if (!is_available()) return 90;
+
+    if (cache && cache->d_slab) {
+        *out_view = cache->view;
+        return 0;
+    }
+
+    const int n_e = sol.n_energies;
+    const int n_p = sol.n_prototypes;
+    const int n_atoms = static_cast<int>(sol.atom_to_proto.size());
+    const int stride = std::max(1, sol.max_l_global + 1);
+    if (n_e <= 0 || n_p <= 0) return 1;
+
+    const size_t n_entries = static_cast<size_t>(n_e) * static_cast<size_t>(n_p);
+    const size_t n_ch = n_entries * static_cast<size_t>(stride);
+
+    auto align256 = [](size_t x) -> size_t {
+        return (x + 255u) & ~size_t(255u);
+    };
+
+    const size_t bytes_k = static_cast<size_t>(n_e) * 2u * sizeof(double);
+    const size_t bytes_ch = n_ch * 2u * sizeof(double);
+    const size_t bytes_lmax = n_entries * sizeof(int);
+    const size_t bytes_a2p = static_cast<size_t>(n_atoms) * sizeof(int);
+
+    const size_t off_k = 0;
+    const size_t off_tp = align256(off_k + bytes_k);
+    const size_t off_tm = align256(off_tp + bytes_ch);
+    const size_t off_dp = align256(off_tm + bytes_ch);
+    const size_t off_dm = align256(off_dp + bytes_ch);
+    const size_t off_lmax = align256(off_dm + bytes_ch);
+    const size_t off_a2p = align256(off_lmax + bytes_lmax);
+    const size_t total_bytes = align256(off_a2p + bytes_a2p);
+
+    std::vector<double> h_k(static_cast<size_t>(n_e) * 2u, 0.0);
+    for (int ie = 0; ie < n_e; ++ie) {
+        const auto& k = sol.k_eff_per_energy[static_cast<size_t>(ie)];
+        h_k[static_cast<size_t>(ie) * 2u] = k.real();
+        h_k[static_cast<size_t>(ie) * 2u + 1u] = k.imag();
+    }
+
+    std::vector<double> h_tp(n_ch * 2u, 0.0);
+    std::vector<double> h_tm(n_ch * 2u, 0.0);
+    std::vector<double> h_dp(n_ch * 2u, 0.0);
+    std::vector<double> h_dm(n_ch * 2u, 0.0);
+    std::vector<int> h_lmax(n_entries, 0);
+
+    for (size_t idx = 0; idx < n_entries; ++idx) {
+        const auto& ent = sol.table[idx];
+        h_lmax[idx] = ent.lmax_used;
+        const size_t base = idx * static_cast<size_t>(stride);
+        const size_t copy_n = std::min(ent.channels.size(), static_cast<size_t>(stride));
+        for (size_t l = 0; l < copy_n; ++l) {
+            const auto& ch = ent.channels[l];
+            const size_t pos = (base + l) * 2u;
+            h_tp[pos] = ch.t.real();
+            h_tp[pos + 1u] = ch.t.imag();
+            h_tm[pos] = ch.t_minus.real();
+            h_tm[pos + 1u] = ch.t_minus.imag();
+            h_dp[pos] = ch.delta.real();
+            h_dp[pos + 1u] = ch.delta.imag();
+            h_dm[pos] = ch.delta_minus.real();
+            h_dm[pos + 1u] = ch.delta_minus.imag();
+        }
+    }
+
+    int dev = 0;
+    if (cudaGetDevice(&dev) != cudaSuccess) return 90;
+
+    void* d_slab = nullptr;
+    if (cudaMalloc(&d_slab, total_bytes) != cudaSuccess || !d_slab) return 91;
+
+    char* base = static_cast<char*>(d_slab);
+    bool ok = true;
+    ok = ok && (cudaMemcpy(base + off_k, h_k.data(), bytes_k, cudaMemcpyHostToDevice) == cudaSuccess);
+    ok = ok && (cudaMemcpy(base + off_tp, h_tp.data(), bytes_ch, cudaMemcpyHostToDevice) == cudaSuccess);
+    ok = ok && (cudaMemcpy(base + off_tm, h_tm.data(), bytes_ch, cudaMemcpyHostToDevice) == cudaSuccess);
+    ok = ok && (cudaMemcpy(base + off_dp, h_dp.data(), bytes_ch, cudaMemcpyHostToDevice) == cudaSuccess);
+    ok = ok && (cudaMemcpy(base + off_dm, h_dm.data(), bytes_ch, cudaMemcpyHostToDevice) == cudaSuccess);
+    ok = ok && (cudaMemcpy(base + off_lmax, h_lmax.data(), bytes_lmax, cudaMemcpyHostToDevice) == cudaSuccess);
+    if (n_atoms > 0) {
+        ok = ok && (cudaMemcpy(base + off_a2p, sol.atom_to_proto.data(), bytes_a2p, cudaMemcpyHostToDevice) == cudaSuccess);
+    }
+    if (!ok) {
+        cudaFree(d_slab);
+        return 91;
+    }
+
+    auto* next_cache = new (std::nothrow) TMatrixDeviceCache{};
+    if (!next_cache) {
+        cudaFree(d_slab);
+        return 91;
+    }
+    next_cache->d_slab = d_slab;
+    next_cache->view.n_energies = n_e;
+    next_cache->view.n_prototypes = n_p;
+    next_cache->view.n_atoms = n_atoms;
+    next_cache->view.stride = stride;
+    next_cache->view.device_id = dev;
+    next_cache->view.d_k_eff = reinterpret_cast<const double*>(base + off_k);
+    next_cache->view.d_t_plus = reinterpret_cast<const double*>(base + off_tp);
+    next_cache->view.d_t_minus = reinterpret_cast<const double*>(base + off_tm);
+    next_cache->view.d_delta_plus = reinterpret_cast<const double*>(base + off_dp);
+    next_cache->view.d_delta_minus = reinterpret_cast<const double*>(base + off_dm);
+    next_cache->view.d_lmax_used = reinterpret_cast<const int*>(base + off_lmax);
+    next_cache->view.d_atom_to_proto = (n_atoms > 0) ? reinterpret_cast<const int*>(base + off_a2p) : nullptr;
+
+    cache = next_cache;
+    *out_view = cache->view;
     return 0;
 }
 

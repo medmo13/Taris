@@ -80,6 +80,14 @@ def _write_result_to_group(
         sgrp.create_dataset("r_mt_angstrom", data=np.asarray(cl.r_mt_angstrom, dtype=np.float64))
     if cl.overlap_override is not None:
         sgrp.create_dataset("overlap_override", data=np.asarray(cl.overlap_override, dtype=np.float64))
+    if cl.z_surf_angstrom is not None:
+        sgrp.attrs["z_surf_angstrom"] = float(cl.z_surf_angstrom)
+    if cl.temperature_K is not None:
+        sgrp.attrs["temperature_K"] = float(cl.temperature_K)
+    if cl.debye_temp_K is not None:
+        sgrp.attrs["debye_temp_K"] = float(cl.debye_temp_K)
+    if cl.metadata:
+        sgrp.attrs["metadata_json"] = json.dumps(cl.metadata, sort_keys=True)
 
     # Muffin-tin potential metadata + optional compressed radial arrays
     mt = result.muffintin
@@ -108,21 +116,11 @@ def _write_result_to_group(
 
     # Continuum T-matrix NeXus NXdata group
     tm = result.tmatrix
-    n_e, n_p, nl = tm.n_energies, tm.n_prototypes, tm.max_l_global + 1
-    lmax_mat = np.zeros((n_e, n_p), dtype=np.int32)
-    t_arr = np.zeros((n_e, n_p, nl), dtype=np.complex128)
-    tm_arr = np.zeros((n_e, n_p, nl), dtype=np.complex128)
-    d_arr = np.zeros((n_e, n_p, nl), dtype=np.complex128)
-    dm_arr = np.zeros((n_e, n_p, nl), dtype=np.complex128)
-    for ie in range(n_e):
-        for ip in range(n_p):
-            ent = tm.table[ie][ip]
-            lu = ent.lmax_used + 1
-            lmax_mat[ie, ip] = ent.lmax_used
-            t_arr[ie, ip, :lu] = ent.t
-            tm_arr[ie, ip, :lu] = ent.t_minus
-            d_arr[ie, ip, :lu] = ent.delta
-            dm_arr[ie, ip, :lu] = ent.delta_minus if ent.delta_minus is not None else ent.delta
+    lmax_mat = tm.lmax_used
+    t_arr = tm.t_all
+    tm_arr = tm.t_minus_all
+    d_arr = tm.delta_all
+    dm_arr = tm.delta_minus_all
 
     dgrp = grp.create_group("data")
     dgrp.attrs["NX_class"] = "NXdata"
@@ -199,7 +197,7 @@ def save_hdf5(
     with h5py.File(out_path, "w") as f:
         f.attrs["NX_class"] = "NXroot"
         f.attrs["default"] = "entry"
-        f.attrs["schema"] = "taris.nexus/v0.1.4"
+        f.attrs["schema"] = "taris.nexus/v0.1.7"
         f.attrs["taris_version"] = str(taris_version())
         entry = f.create_group("entry")
         _write_result_to_group(
@@ -240,6 +238,10 @@ def load_hdf5(path: str | pathlib.Path, entry_name: str = "entry"):
             r_mt_angstrom=np.asarray(sgrp["r_mt_angstrom"], dtype=np.float64) if "r_mt_angstrom" in sgrp else None,
             core_hole_fraction=np.asarray(sgrp["core_hole_fraction"], dtype=np.float64) if "core_hole_fraction" in sgrp else None,
             overlap_override=np.asarray(sgrp["overlap_override"], dtype=np.float64) if "overlap_override" in sgrp else None,
+            z_surf_angstrom=float(sgrp.attrs["z_surf_angstrom"]) if "z_surf_angstrom" in sgrp.attrs else None,
+            temperature_K=float(sgrp.attrs["temperature_K"]) if "temperature_K" in sgrp.attrs else None,
+            debye_temp_K=float(sgrp.attrs["debye_temp_K"]) if "debye_temp_K" in sgrp.attrs else None,
+            metadata=json.loads(str(sgrp.attrs["metadata_json"])) if "metadata_json" in sgrp.attrs else {},
         )
 
         mgrp = grp["muffintin"]
@@ -320,6 +322,13 @@ def load_hdf5(path: str | pathlib.Path, entry_name: str = "entry"):
             table=table,
             _handle=0,
             telemetry={},
+            ef_tr_ry=float(mt.ef_tr_ry),
+            v_cons_ry=float(mt.v_cons_ry),
+            _lmax_used_all=np.ascontiguousarray(lmax_mat, dtype=np.int32),
+            _t_all=np.ascontiguousarray(t_arr, dtype=np.complex128),
+            _t_minus_all=np.ascontiguousarray(tm_arr, dtype=np.complex128),
+            _delta_all=np.ascontiguousarray(d_arr, dtype=np.complex128),
+            _delta_minus_all=np.ascontiguousarray(dm_arr, dtype=np.complex128),
         )
 
         rad = None
@@ -430,7 +439,7 @@ class DatasetWriter:
         self.compression_opts = compression_opts
         self._file = self._h5py.File(self.path, "w")
         self._file.attrs["NX_class"] = "NXroot"
-        self._file.attrs["schema"] = "taris.dataset/v0.1.4"
+        self._file.attrs["schema"] = "taris.dataset/v0.1.7"
         self._file.attrs["taris_version"] = str(taris_version())
         self._runs = self._file.create_group("runs")
         self._vectors: list[np.ndarray] = []

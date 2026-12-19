@@ -46,6 +46,16 @@ def cluster_to_ase(cluster: Cluster):
         atoms.info["taris_core_hole_fraction"] = float(cluster.core_hole_fraction[cluster.absorber_index])
     if cluster.overlap_override is not None:
         atoms.arrays["taris_overlap_override"] = np.asarray(cluster.overlap_override, dtype=np.float64)
+    if cluster.z_surf_angstrom is not None:
+        atoms.info["taris_z_surf_angstrom"] = float(cluster.z_surf_angstrom)
+    if cluster.temperature_K is not None:
+        atoms.info["taris_temperature_K"] = float(cluster.temperature_K)
+    if cluster.debye_temp_K is not None:
+        atoms.info["taris_debye_temp_K"] = float(cluster.debye_temp_K)
+    if cluster.metadata:
+        import json
+
+        atoms.info["taris_metadata"] = json.dumps(cluster.metadata, sort_keys=True)
     return atoms
 
 
@@ -222,6 +232,9 @@ def carve_surface_cluster(
     core_hole: str | None = "2p",
     core_hole_fraction: float = 1.0,
     charge_relaxation: bool = True,
+    z_surf_angstrom: float | None = None,
+    temperature_K: float | None = None,
+    debye_temp_K: float | None = None,
     as_cluster: bool = False,
 ):
     """Carve a periodic-image-tiled surface cluster around the chosen absorber atom.
@@ -352,6 +365,24 @@ def carve_surface_cluster(
     atoms.info["taris_charge_relaxation"] = bool(charge_relaxation)
     atoms.info["taris_cut_shape"] = sh
     atoms.info["taris_cut_radius_angstrom"] = R
+    if z_surf_angstrom is not None:
+        z_surf = float(z_surf_angstrom)
+    elif "taris_z_surf_angstrom" in slab.info:
+        z_surf = float(slab.info["taris_z_surf_angstrom"]) - float(r_abs[2])
+    else:
+        sub_mask = (
+            (np.asarray(ads0) == 0)
+            if (ads0 is not None and np.any(np.asarray(ads0) == 0))
+            else np.ones(n0, dtype=bool)
+        )
+        z_surf = float(np.max(pos0[sub_mask, 2]) - r_abs[2])
+    atoms.info["taris_z_surf_angstrom"] = z_surf
+    temp_k = temperature_K if temperature_K is not None else slab.info.get("taris_temperature_K")
+    debye_k = debye_temp_K if debye_temp_K is not None else slab.info.get("taris_debye_temp_K")
+    if temp_k is not None:
+        atoms.info["taris_temperature_K"] = float(temp_k)
+    if debye_k is not None:
+        atoms.info["taris_debye_temp_K"] = float(debye_k)
 
     if ion0 is not None:
         atoms.arrays["taris_ionicity"] = np.array([out_meta[k][2] for k in order], dtype=np.float64)
@@ -367,6 +398,10 @@ def carve_surface_cluster(
         atoms.arrays["taris_charge_relaxation"] = cr
     if chf0 is not None:
         atoms.arrays["taris_core_hole_fraction"] = np.array([out_meta[k][8] for k in order], dtype=np.float64)
+    else:
+        chf_arr = np.ones(len(order), dtype=np.float64)
+        chf_arr[0] = float(core_hole_fraction)
+        atoms.arrays["taris_core_hole_fraction"] = chf_arr
     if ads0 is not None:
         atoms.arrays["taris_is_adsorbate"] = np.array([out_meta[k][6] for k in order], dtype=np.int32)
     if lay0 is not None:
@@ -971,6 +1006,10 @@ def add_empty_spheres(
         r_mt_angstrom=np.concatenate([base_rmt, np.zeros(m_es)]) if (base_rmt is not None and m_es > 0) else base_rmt,
         core_hole_fraction=np.concatenate([base_chf, np.ones(m_es)]) if (base_chf is not None and m_es > 0) else base_chf,
         overlap_override=ov_arr,
+        z_surf_angstrom=cl_in.z_surf_angstrom,
+        temperature_K=cl_in.temperature_K,
+        debye_temp_K=cl_in.debye_temp_K,
+        metadata=dict(cl_in.metadata),
     )
     if is_cl:
         return aug_cl

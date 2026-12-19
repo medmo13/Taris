@@ -1724,6 +1724,7 @@ TMatrixSolution compute_tmatrix_ex(
     sol.energies_ry = energies_ry;
     sol.n_energies = static_cast<int>(energies_ry.size());
     sol.n_prototypes = static_cast<int>(mt.prototypes.size());
+    sol.atom_to_proto.assign(mt.atom_to_proto.begin(), mt.atom_to_proto.end());
     sol.table.resize(static_cast<size_t>(sol.n_energies) * static_cast<size_t>(sol.n_prototypes));
     sol.k_eff_per_energy.resize(static_cast<size_t>(sol.n_energies));
     sol.v0_ry_per_energy.resize(static_cast<size_t>(sol.n_energies));

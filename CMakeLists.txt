@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(taris VERSION 0.1.6 LANGUAGES CXX)
+project(taris VERSION 0.1.7 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -138,4 +138,9 @@ if(TARIS_BUILD_TESTS)
     target_link_libraries(test_taris_radial PRIVATE taris)
     target_compile_options(test_taris_radial PRIVATE -O2 -Wall -Wextra -Wpedantic)
     add_test(NAME taris_radial COMMAND test_taris_radial)
+
+    add_executable(test_taris_adversarial tests/cpp/test_adversarial_abi.cpp)
+    target_link_libraries(test_taris_adversarial PRIVATE taris)
+    target_compile_options(test_taris_adversarial PRIVATE -O2 -Wall -Wextra -Wpedantic)
+    add_test(NAME taris_adversarial COMMAND test_taris_adversarial)
 endif()

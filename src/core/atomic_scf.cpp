@@ -610,7 +610,8 @@ AtomSolution solve_atomic_scf(
     int* out_err,
     double core_hole_fraction) {
     AtomSolution sol{};
-    if (!std::isfinite(alpha_xalpha) || !std::isfinite(ionicity) || !std::isfinite(core_hole_fraction)) {
+    if (!std::isfinite(alpha_xalpha) || alpha_xalpha < 0.0 ||
+        !std::isfinite(ionicity) || !std::isfinite(core_hole_fraction)) {
         if (out_err) *out_err = 5;
         return sol;
     }

@@ -117,6 +117,10 @@ class Cluster:
     r_mt_angstrom: np.ndarray | None = None
     core_hole_fraction: np.ndarray | None = None
     overlap_override: np.ndarray | None = None
+    z_surf_angstrom: float | None = None
+    temperature_K: float | None = None
+    debye_temp_K: float | None = None
+    metadata: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self.symbols = [str(s) for s in self.symbols]
@@ -152,6 +156,22 @@ class Cluster:
                 arr = np.asarray(val)
                 if arr.shape != (n,):
                     raise ValueError(f"Expected {attr} shape ({n},), got {arr.shape}")
+        if self.z_surf_angstrom is not None:
+            zf = float(self.z_surf_angstrom)
+            if not np.isfinite(zf):
+                raise ValueError(f"z_surf_angstrom must be finite, got {self.z_surf_angstrom!r}")
+            self.z_surf_angstrom = zf
+        if self.temperature_K is not None:
+            tf = float(self.temperature_K)
+            if not np.isfinite(tf) or tf < 0.0:
+                raise ValueError(f"temperature_K must be finite and >= 0, got {self.temperature_K!r}")
+            self.temperature_K = tf
+        if self.debye_temp_K is not None:
+            df = float(self.debye_temp_K)
+            if not np.isfinite(df) or df <= 0.0:
+                raise ValueError(f"debye_temp_K must be finite and > 0, got {self.debye_temp_K!r}")
+            self.debye_temp_K = df
+        self.metadata = {} if self.metadata is None else dict(self.metadata)
 
     @property
     def n_atoms(self) -> int:
@@ -198,7 +218,9 @@ class Cluster:
         ion = np.ascontiguousarray(arrays["taris_ionicity"], dtype=np.float64) if "taris_ionicity" in arrays else None
         rmt = np.ascontiguousarray(arrays["taris_r_mt_angstrom"], dtype=np.float64) if "taris_r_mt_angstrom" in arrays else None
         ov = np.ascontiguousarray(arrays["taris_overlap_override"], dtype=np.float64) if "taris_overlap_override" in arrays else None
-        if core_hole_fraction is not None:
+        if core_hole_fraction is not None or (
+            "taris_core_hole_fraction" not in arrays and "taris_core_hole_fraction" in info
+        ):
             chf = (
                 np.array(arrays["taris_core_hole_fraction"], dtype=np.float64, copy=True)
                 if "taris_core_hole_fraction" in arrays
@@ -209,6 +231,22 @@ class Cluster:
             chf = np.ascontiguousarray(arrays["taris_core_hole_fraction"], dtype=np.float64)
         else:
             chf = None
+        z_surf = info.get("taris_z_surf_angstrom", None)
+        temp_k = info.get("taris_temperature_K", None)
+        debye_k = info.get("taris_debye_temp_K", None)
+        meta_raw = info.get("taris_metadata", None)
+        if isinstance(meta_raw, str):
+            meta_dict: dict[str, Any] = dict(json.loads(meta_raw))
+        elif isinstance(meta_raw, Mapping):
+            meta_dict = dict(meta_raw)
+        else:
+            meta_dict = {}
+        for k_src, k_dst in (
+            ("taris_cut_shape", "cut_shape"),
+            ("taris_cut_radius_angstrom", "cut_radius_angstrom"),
+        ):
+            if k_src in info and k_dst not in meta_dict:
+                meta_dict[k_dst] = info[k_src]
         return cls(
             symbols=symbols,
             positions_angstrom=pos,
@@ -219,6 +257,10 @@ class Cluster:
             r_mt_angstrom=rmt,
             core_hole_fraction=chf,
             overlap_override=ov,
+            z_surf_angstrom=float(z_surf) if z_surf is not None else None,
+            temperature_K=float(temp_k) if temp_k is not None else None,
+            debye_temp_K=float(debye_k) if debye_k is not None else None,
+            metadata=meta_dict,
         )
 
     @classmethod
@@ -272,6 +314,10 @@ class Cluster:
                 r_mt_angstrom=structure.r_mt_angstrom,
                 core_hole_fraction=chf,
                 overlap_override=structure.overlap_override,
+                z_surf_angstrom=structure.z_surf_angstrom,
+                temperature_K=structure.temperature_K,
+                debye_temp_K=structure.debye_temp_K,
+                metadata=dict(structure.metadata),
             )
         if hasattr(structure, "get_chemical_symbols") and hasattr(structure, "get_positions"):
             return cls.from_ase(
@@ -319,7 +365,7 @@ class Cluster:
         fmt = format.lower() if format is not None else out.suffix.lower().lstrip(".")
         if fmt == "json":
             payload: dict[str, Any] = {
-                "schema_version": "taris.cluster/v0.1.4",
+                "schema_version": "taris.cluster/v0.1.7",
                 "symbols": list(self.symbols),
                 "positions_angstrom": self.positions_angstrom.tolist(),
                 "absorber_index": int(self.absorber_index),
@@ -329,6 +375,10 @@ class Cluster:
                 "r_mt_angstrom": self.r_mt_angstrom.tolist() if self.r_mt_angstrom is not None else None,
                 "core_hole_fraction": self.core_hole_fraction.tolist() if self.core_hole_fraction is not None else None,
                 "overlap_override": self.overlap_override.tolist() if self.overlap_override is not None else None,
+                "z_surf_angstrom": self.z_surf_angstrom,
+                "temperature_K": self.temperature_K,
+                "debye_temp_K": self.debye_temp_K,
+                "metadata": dict(self.metadata),
             }
             out.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
             return out
@@ -366,6 +416,10 @@ class Cluster:
                 r_mt_angstrom=np.asarray(data["r_mt_angstrom"], dtype=np.float64) if data.get("r_mt_angstrom") is not None else None,
                 core_hole_fraction=np.asarray(data["core_hole_fraction"], dtype=np.float64) if data.get("core_hole_fraction") is not None else None,
                 overlap_override=np.asarray(data["overlap_override"], dtype=np.float64) if data.get("overlap_override") is not None else None,
+                z_surf_angstrom=float(data["z_surf_angstrom"]) if data.get("z_surf_angstrom") is not None else None,
+                temperature_K=float(data["temperature_K"]) if data.get("temperature_K") is not None else None,
+                debye_temp_K=float(data["debye_temp_K"]) if data.get("debye_temp_K") is not None else None,
+                metadata=dict(data.get("metadata") or {}),
             )
         from ase.io import read as ase_read
 
@@ -394,12 +448,22 @@ class Cluster:
         else:
             nn_min = "n/a"
         hole = self.core_hole_labels[self.absorber_index] if self.core_hole_labels is not None else None
-        return (
+        out = (
             f"Taris Cluster: {n_real} real atoms + {n_es} empty spheres ({comp})\n"
             f"  Absorber : #{self.absorber_index} {self.symbols[self.absorber_index]} "
             f"at ({r_abs[0]:.3f}, {r_abs[1]:.3f}, {r_abs[2]:.3f}) Å | core_hole={hole}\n"
             f"  Extent   : R_max={r_bound:.3f} Å | min real NN={nn_min}"
         )
+        parts: list[str] = []
+        if self.z_surf_angstrom is not None:
+            parts.append(f"z_surf={self.z_surf_angstrom:.3f} Å")
+        if self.temperature_K is not None:
+            parts.append(f"T={self.temperature_K:.1f} K")
+        if self.debye_temp_K is not None:
+            parts.append(f"theta_D={self.debye_temp_K:.1f} K")
+        if parts:
+            out += "\n  Surface/T: " + " | ".join(parts)
+        return out
 
     def plot(self, **kwargs: Any):
         """Plot a static multi-view (top, side, 3D) cluster figure (`taris.viz.plot_cluster`)."""

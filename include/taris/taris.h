@@ -616,6 +616,46 @@ int taris_tmatrix_unpack_bulk(
     double* out_delta_minus_re,
     double* out_delta_minus_im);
 
+/**
+ * Read-only CUDA device view over a t-matrix handle (handle-owned SoA slab).
+ * Complex arrays are stored as interleaved complex128 (double2 / cuDoubleComplex):
+ *   d_k_eff       : [n_energies] complex128 (Bohr^-1, canonical exp(+i*k*r))
+ *   d_t_plus      : [n_energies * n_prototypes * stride] complex128
+ *   d_t_minus     : [n_energies * n_prototypes * stride] complex128
+ *   d_delta_plus  : [n_energies * n_prototypes * stride] complex128
+ *   d_delta_minus : [n_energies * n_prototypes * stride] complex128
+ *   d_lmax_used   : [n_energies * n_prototypes] int32
+ *   d_atom_to_proto : [n_atoms] int32 (may be NULL if n_atoms == 0)
+ * All pointers remain valid until taris_free_tmatrix(tm) is called.
+ */
+typedef struct taris_tmat_device_view_s {
+    int n_energies;
+    int n_prototypes;
+    int n_atoms;
+    int stride;
+    int device_id;
+    const double* d_k_eff;
+    const double* d_t_plus;
+    const double* d_t_minus;
+    const double* d_delta_plus;
+    const double* d_delta_minus;
+    const int* d_lmax_used;
+    const int* d_atom_to_proto;
+} taris_tmat_device_view_t;
+
+/**
+ * Lazily materialize and return handle-owned CUDA device pointers for zero-copy
+ * libtaris -> downstream CUDA solver handoff. Idempotent on repeated calls.
+ * Error codes:
+ *   0  : success
+ *   1  : invalid handle or NULL out_view
+ *   90 : CUDA backend disabled or no GPU available
+ *   91 : CUDA allocation or transfer failure
+ */
+int taris_tmatrix_get_device_ptrs(
+    const taris_tmat_t* tm,
+    taris_tmat_device_view_t* out_view);
+
 #ifdef __cplusplus
 }
 #endif

@@ -3,7 +3,7 @@
   <br/><br/>
   <a href="https://github.com/medmo13/Taris/actions/workflows/ci.yml"><img src="https://github.com/medmo13/Taris/actions/workflows/ci.yml/badge.svg" alt="CI"/></a>
   <a href="https://github.com/medmo13/Taris/actions/workflows/docs.yml"><img src="https://github.com/medmo13/Taris/actions/workflows/docs.yml/badge.svg" alt="Docs"/></a>
-  <a href="https://github.com/medmo13/Taris/releases/tag/v0.1.6"><img src="https://img.shields.io/badge/release-v0.1.6-0ea5e9.svg" alt="Release v0.1.6"/></a>
+  <a href="https://github.com/medmo13/Taris/releases/tag/v0.1.7"><img src="https://img.shields.io/badge/release-v0.1.7-0ea5e9.svg" alt="Release v0.1.7"/></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-blue.svg" alt="License: GPL v3"/></a>
   <img src="https://img.shields.io/badge/C%2B%2B-20%20%7C%20C23%20ABI-00599C.svg" alt="C++20"/>
   <img src="https://img.shields.io/badge/CUDA-Optional%20GPU-76B900.svg" alt="CUDA Optional"/>
@@ -45,7 +45,7 @@ Results are returned directly in memory via a lightweight C23 ABI (`libtaris`) a
 | **GPU & Mixed Precision** | Optional CUDA backend (`fp64`, `fp32`, `mixed` TF32, `tensor_fp16`) with automatic double-precision promotion for centrifugal channels $\ell > 14$ |
 | **ASE Surface, BO & Visualization** | ASE-native slabs, hemispheres, defects, adsorbates (`taris.surface`), Voronoi/Delaunay + Mode A/B GP Bayesian Optimization (`taris.optimize`), `.extxyz`/`.json` cluster I/O, and interactive 3D viewer (`taris.viz`) with HPC enable/disable controls |
 | **Caching, HDF5 & ML** | Typed `TarisConfig` presets, 3-level `TarisCache`, compressed NeXus HDF5 & NOMAD export, and $SO(3)$-invariant Steinhardt $q_4/q_6$ descriptors |
-| **External Solver Adapters** | Direct export to **MsSpec** (`tmatrix.tl`/`fort.35`, `tmatrix.rad`/`fort.55`, `cluster.clu`), **EDAC** (`phases_proto_*`, `rmat_*`), and **MSCD** (`711`/`721`) |
+| **External Solver Adapters** | Direct export to **MsSpec** (`tmatrix.tl`/`fort.35`, `tmatrix.rad`/`fort.55`, `cluster.clu`), **EDAC** (`phases_proto_*`, `rmat_*`), **MSCD** (`711`/`721`), **korringa** (`.npz` bundle `taris.korringa_bundle/v1`), and zero-copy CUDA SoA handoff (`taris_tmatrix_get_device_ptrs`) |
 
 ---
 
@@ -149,6 +149,7 @@ res.plot_tmatrix(save_path="si_tmatrix.png")
 res.export_msspec("out_msspec/")   # writes tmatrix.tl, fort.35, tmatrix.rad, fort.55, cluster.clu
 res.export_edac("out_edac/")       # writes phases_proto_*.dat, rmat_*.dat
 res.export_mscd("out_mscd/")       # writes ps_proto_*.txt (datakind 711), rm_*.txt (datakind 721)
+res.export_korringa("bundle.npz")  # writes taris.korringa_bundle/v1 (.npz); tm.device_ptrs() for CUDA handoff
 ```
 
 ---
@@ -184,7 +185,7 @@ If you use `Taris` in academic research, please cite [CITATION.cff](CITATION.cff
   author       = {Benaissa, Mohammed},
   title        = {Taris: Relativistic Scattering T-Matrix, Optical Self-Energy, and Radial Integral Engine},
   year         = {2026},
-  version      = {0.1.6},
+  version      = {0.1.7},
   url          = {https://github.com/medmo13/Taris},
   license      = {GPL-3.0-or-later}
 }

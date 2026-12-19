@@ -137,6 +137,18 @@ def render_nomad_schema_yaml() -> str:
           shape: ['*']
           unit: angstrom
           description: 'Optional per-site muffin-tin radius override.'
+        z_surf_angstrom:
+          type: np.float64
+          unit: angstrom
+          description: 'Optional surface-plane z coordinate relative to the cluster origin.'
+        temperature_K:
+          type: np.float64
+          unit: K
+          description: 'Optional sample temperature for thermal/Debye-Waller modeling.'
+        debye_temp_K:
+          type: np.float64
+          unit: K
+          description: 'Optional Debye temperature for thermal damping.'
         structure_extxyz_file:
           type: str
           description: 'Relative path to the lossless Extended XYZ structure file.'
@@ -685,6 +697,12 @@ def result_to_nomad_archive(
         structure_sec["ionicity"] = _clean_1d(cl.ionicity)
     if cl.r_mt_angstrom is not None:
         structure_sec["r_mt_angstrom"] = _clean_1d(cl.r_mt_angstrom)
+    if cl.z_surf_angstrom is not None:
+        structure_sec["z_surf_angstrom"] = _clean_float(cl.z_surf_angstrom)
+    if cl.temperature_K is not None:
+        structure_sec["temperature_K"] = _clean_float(cl.temperature_K)
+    if cl.debye_temp_K is not None:
+        structure_sec["debye_temp_K"] = _clean_float(cl.debye_temp_K)
     if extxyz_filename is not None:
         structure_sec["structure_extxyz_file"] = str(extxyz_filename)
 

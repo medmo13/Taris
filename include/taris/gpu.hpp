@@ -4,6 +4,7 @@
 #include "taris/atomic.hpp"
 #include "taris/continuum.hpp"
 #include "taris/muffintin.hpp"
+#include "taris/taris.h"
 
 #include <string>
 #include <vector>
@@ -57,6 +58,15 @@ int compute_tmatrix_gpu(
     int precision,
     cont::TMatrixSolution& out_sol,
     GpuTelemetry* tel);
+
+struct TMatrixDeviceCache;
+
+int get_tmatrix_device_ptrs(
+    const cont::TMatrixSolution& sol,
+    TMatrixDeviceCache*& cache,
+    taris_tmat_device_view_t* out_view);
+
+void free_tmatrix_device_cache(TMatrixDeviceCache*& cache);
 
 }  // namespace taris::gpu
 

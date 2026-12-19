@@ -43,13 +43,16 @@ int spherical_bessel_jy_impl(
     const double j0_exact = (x < 1e-4)
         ? (1.0 - (x * x) / 6.0 + (x * x * x * x) / 120.0)
         : (sin_x * inv_x);
+    const double j1_exact = (x < 1e-4)
+        ? (x * (1.0 / 3.0 - (x * x) / 30.0 + (x * x * x * x) / 840.0))
+        : ((j0_exact - cos_x) * inv_x);
 
     if (lmax == 0) {
         out_j[0] = j0_exact;
     } else if (x > static_cast<double>(lmax) + 8.0) {
         /* Upward recurrence is stable and exact whenever l <= lmax < x */
         out_j[0] = j0_exact;
-        out_j[1] = (j0_exact - cos_x) * inv_x;
+        out_j[1] = j1_exact;
         for (int l = 1; l < lmax; ++l) {
             out_j[l + 1] = static_cast<double>(2 * l + 1) * inv_x * out_j[l] - out_j[l - 1];
         }
@@ -75,7 +78,9 @@ int spherical_bessel_jy_impl(
             f_next = f_curr;
             f_curr = f_prev;
         }
-        const double scale = j0_exact / tmp[0];
+        const double scale = (std::abs(j0_exact) >= std::abs(j1_exact))
+            ? (j0_exact / tmp[0])
+            : (j1_exact / tmp[1]);
         for (int l = 0; l <= lmax; ++l) {
             out_j[l] = tmp[l] * scale;
         }

@@ -67,6 +67,7 @@ struct TMatrixSolution {
     std::vector<double> energies_ry;
     std::vector<std::complex<double>> k_eff_per_energy;
     std::vector<std::complex<double>> v0_ry_per_energy;
+    std::vector<int> atom_to_proto;
     /* Indexed [energy_idx * n_proto + proto_idx] */
     std::vector<PrototypeEnergyScattering> table;
     int n_energies = 0;

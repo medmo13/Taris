@@ -154,7 +154,7 @@ class TarisConfig:
     continuum: ContinuumConfig = field(default_factory=ContinuumConfig)
     execution: ExecutionConfig = field(default_factory=ExecutionConfig)
     cache: CacheConfig = field(default_factory=CacheConfig)
-    schema_version: str = "taris.config/v0.1.4"
+    schema_version: str = "taris.config/v0.1.7"
 
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-serializable nested dictionary of all parameters."""
@@ -162,7 +162,7 @@ class TarisConfig:
 
     def to_json(self, path: str | pathlib.Path | None = None, *, indent: int = 2) -> str:
         """Serialize configuration to a deterministic JSON string (optionally writing to `path`)."""
-        text = json.dumps(self.to_dict(), indent=indent, sort_keys=True)
+        text = json.dumps(self.to_dict(), indent=indent, sort_keys=True, default=str)
         if path is not None:
             pathlib.Path(path).write_text(text + "\n", encoding="utf-8")
         return text
@@ -178,7 +178,7 @@ class TarisConfig:
             continuum=ContinuumConfig(**data["continuum"]) if data.get("continuum") is not None else ContinuumConfig(),
             execution=ExecutionConfig(**data["execution"]) if data.get("execution") is not None else ExecutionConfig(),
             cache=CacheConfig(**data["cache"]) if data.get("cache") is not None else CacheConfig(),
-            schema_version=str(data.get("schema_version", "taris.config/v0.1.4")),
+            schema_version=str(data.get("schema_version", "taris.config/v0.1.7")),
         )
 
     @classmethod

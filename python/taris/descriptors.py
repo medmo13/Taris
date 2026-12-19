@@ -63,8 +63,9 @@ def extract_descriptors(
     rel_nbr = rel[mask_other]
 
     in_cut = d_nbr <= float(r_cut_angstrom)
-    d_cut = np.sort(d_nbr[in_cut])
-    rel_cut = rel_nbr[in_cut]
+    order = np.argsort(d_nbr[in_cut])
+    d_cut = d_nbr[in_cut][order]
+    rel_cut = rel_nbr[in_cut][order]
 
     d_nn1 = float(d_cut[0]) if d_cut.size >= 1 else 0.0
     if d_cut.size >= 1:
@@ -89,7 +90,7 @@ def extract_descriptors(
     sigma = 0.5 * (float(r_cut_angstrom) - 1.0) / max(1, int(rdf_bins) - 1)
     rdf_hist = np.zeros(int(rdf_bins), dtype=np.float64)
     if d_cut.size > 0:
-        z_nbr = z_nums[mask_other][in_cut].astype(np.float64)
+        z_nbr = z_nums[mask_other][in_cut][order].astype(np.float64)
         for c_i, rc in enumerate(centers):
             w = np.exp(-0.5 * ((d_cut - rc) / max(0.15, sigma)) ** 2)
             rdf_hist[c_i] = float(np.sum(w * (z_nbr / 30.0)))

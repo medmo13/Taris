@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "taris"
-version = "0.1.6"
+version = "0.1.7"
 description = "Relativistic C++20, CUDA, and Python scattering T-matrix, optical self-energy, and radial integral engine"
 readme = "README.md"
 license = {text = "GPL-3.0-or-later"}
