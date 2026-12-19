@@ -184,8 +184,18 @@ class TarisConfig:
     @classmethod
     def from_json(cls, source: str | pathlib.Path) -> "TarisConfig":
         """Load a `TarisConfig` from a JSON string or `.json` file path."""
-        p = pathlib.Path(source)
-        text = p.read_text(encoding="utf-8") if p.is_file() else str(source)
+        if isinstance(source, pathlib.Path):
+            text = source.read_text(encoding="utf-8")
+        else:
+            s = str(source)
+            if s.lstrip().startswith("{"):
+                text = s
+            else:
+                try:
+                    p = pathlib.Path(s)
+                    text = p.read_text(encoding="utf-8") if p.is_file() else s
+                except OSError:
+                    text = s
         return cls.from_dict(json.loads(text))
 
     @classmethod
