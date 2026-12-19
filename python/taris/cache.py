@@ -159,7 +159,7 @@ class TarisCache:
     def _enforce_disk_budget(self, folder: pathlib.Path) -> None:
         limit = self._l3_limit_bytes()
         files = sorted(
-            folder.glob("taris_*.npz"),
+            (fp for fp in folder.glob("taris_*.npz") if not fp.name.endswith(".tmp.npz")),
             key=lambda fp: fp.stat().st_mtime,
         )
         total = sum(fp.stat().st_size for fp in files)
@@ -178,7 +178,8 @@ class TarisCache:
             d = pathlib.Path(self.config.disk_dir)
             if d.is_dir():
                 for fp in d.glob("taris_*.npz"):
-                    fp.unlink(missing_ok=True)
+                    if not fp.name.endswith(".tmp.npz"):
+                        fp.unlink(missing_ok=True)
 
     def stats(self) -> dict[str, int | float]:
         l3_entries = 0
@@ -186,7 +187,7 @@ class TarisCache:
         if self.config.disk_dir:
             d = pathlib.Path(self.config.disk_dir)
             if d.is_dir():
-                files = list(d.glob("taris_*.npz"))
+                files = [fp for fp in d.glob("taris_*.npz") if not fp.name.endswith(".tmp.npz")]
                 l3_entries = len(files)
                 l3_bytes = sum(fp.stat().st_size for fp in files)
         return {

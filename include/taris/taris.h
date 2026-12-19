@@ -355,9 +355,8 @@ int taris_rad_n_energies(const taris_rad_t* rad);
 int taris_rad_n0(const taris_rad_t* rad);
 int taris_rad_l0(const taris_rad_t* rad);
 
-/* Retrieve E1 (minus, plus) and E2 (m2, 0, p2) canonical complex radial integrals
- * at energy `energy_idx` (array length `n_energies` when queried individually, or bulk arrays).
- * Each output pointer receives `n_energies` values if bulk getter is used, OR scalar at `energy_idx`.
+/* Retrieve E1 (length-2: l0-1, l0+1) and E2 (length-3: m2, 0, p2) canonical complex radial integrals
+ * at energy `energy_idx`. Either both re/im pointers for a pair must be non-NULL or both NULL.
  */
 int taris_rad_get_energy(
     const taris_rad_t* rad,

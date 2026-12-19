@@ -351,6 +351,7 @@ def optimize_empty_spheres(
             core_hole_labels=holes,
             r_mt_angstrom=base_cl.r_mt_angstrom,
             core_hole_fraction=base_cl.core_hole_fraction,
+            overlap_override=base_cl.overlap_override,
         )
 
     work_cache = cache if cache is not None else TarisCache()
@@ -360,7 +361,7 @@ def optimize_empty_spheres(
     # Parameter vector schema
     default_bounds: dict[str, tuple[float, float]] = {
         "r_min": (0.45, max(1.30, r_max_cand + 0.15)),
-        "es_overlap": (-0.05, 0.22),
+        "es_overlap": (0.0, 0.22),
         "at_overlap": (0.0, 0.16),
     }
     if include_surface_vacuum:
@@ -403,6 +404,8 @@ def optimize_empty_spheres(
         )
         res = calc.calculate(aug_cl, e_grid, level=level)
         loss_val = float(callback(aug_cl, params, res))
+        if not np.isfinite(loss_val):
+            raise ValueError(f"BO callback returned non-finite loss: {loss_val!r}")
         metrics = {
             "loss": loss_val,
             "n_es": int(np.sum(aug_cl.atomic_numbers == 0)),

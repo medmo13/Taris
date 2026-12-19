@@ -113,6 +113,7 @@ def _write_result_to_group(
     t_arr = np.zeros((n_e, n_p, nl), dtype=np.complex128)
     tm_arr = np.zeros((n_e, n_p, nl), dtype=np.complex128)
     d_arr = np.zeros((n_e, n_p, nl), dtype=np.complex128)
+    dm_arr = np.zeros((n_e, n_p, nl), dtype=np.complex128)
     for ie in range(n_e):
         for ip in range(n_p):
             ent = tm.table[ie][ip]
@@ -121,6 +122,7 @@ def _write_result_to_group(
             t_arr[ie, ip, :lu] = ent.t
             tm_arr[ie, ip, :lu] = ent.t_minus
             d_arr[ie, ip, :lu] = ent.delta
+            dm_arr[ie, ip, :lu] = ent.delta_minus if ent.delta_minus is not None else ent.delta
 
     dgrp = grp.create_group("data")
     dgrp.attrs["NX_class"] = "NXdata"
@@ -144,6 +146,8 @@ def _write_result_to_group(
         ("t_minus_imag", np.imag(tm_arr)),
         ("delta_real", np.real(d_arr)),
         ("delta_imag", np.imag(d_arr)),
+        ("delta_minus_real", np.real(dm_arr)),
+        ("delta_minus_imag", np.imag(dm_arr)),
     ):
         dgrp.create_dataset(name, data=arr, compression=compression, compression_opts=compression_opts)
 
@@ -279,6 +283,10 @@ def load_hdf5(path: str | pathlib.Path, entry_name: str = "entry"):
         t_arr = np.asarray(dgrp["t_real"], dtype=np.float64) + 1j * np.asarray(dgrp["t_imag"], dtype=np.float64)
         tm_arr = np.asarray(dgrp["t_minus_real"], dtype=np.float64) + 1j * np.asarray(dgrp["t_minus_imag"], dtype=np.float64)
         d_arr = np.asarray(dgrp["delta_real"], dtype=np.float64) + 1j * np.asarray(dgrp["delta_imag"], dtype=np.float64)
+        if "delta_minus_real" in dgrp and "delta_minus_imag" in dgrp:
+            dm_arr = np.asarray(dgrp["delta_minus_real"], dtype=np.float64) + 1j * np.asarray(dgrp["delta_minus_imag"], dtype=np.float64)
+        else:
+            dm_arr = d_arr
 
         n_e, n_p = lmax_mat.shape
         table: list[list[PrototypeTMatrix]] = []
@@ -294,6 +302,7 @@ def load_hdf5(path: str | pathlib.Path, entry_name: str = "entry"):
                         t=t_arr[ie, ip, : lu + 1],
                         t_minus=tm_arr[ie, ip, : lu + 1],
                         delta=d_arr[ie, ip, : lu + 1],
+                        delta_minus=dm_arr[ie, ip, : lu + 1],
                     )
                 )
             table.append(row)

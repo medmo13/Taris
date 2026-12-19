@@ -142,10 +142,13 @@ int parse_core_hole_spec(const char* label, CoreHoleSpec* out_spec) {
     int kappa_pref = 0;
     if (idx < s.size()) {
         std::string rest = s.substr(idx);
-        if (rest == "1/2") kappa_pref = (l == 0) ? -1 : 1;
-        else if (rest == "3/2") kappa_pref = (l == 1) ? -2 : 2;
-        else if (rest == "5/2") kappa_pref = (l == 2) ? -3 : 3;
-        else if (rest == "7/2") kappa_pref = -4;
+        if (rest == "1/2" && l == 0) kappa_pref = -1;
+        else if (rest == "1/2" && l == 1) kappa_pref = 1;
+        else if (rest == "3/2" && l == 1) kappa_pref = -2;
+        else if (rest == "3/2" && l == 2) kappa_pref = 2;
+        else if (rest == "5/2" && l == 2) kappa_pref = -3;
+        else if (rest == "5/2" && l == 3) kappa_pref = 3;
+        else if (rest == "7/2" && l == 3) kappa_pref = -4;
         else return 5;
     }
     out_spec->n = n;

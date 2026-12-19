@@ -176,10 +176,18 @@ class TarisResult:
                     t_e2_so=t_e2_so,
                 )
 
-        return {"tmatrix.tl": tl_path, "fort.35": f35_path, "tmatrix.rad": rad_path, "fort.55": f55_path, "cluster.clu": clu_path}
+        out: dict[str, pathlib.Path] = {"tmatrix.tl": tl_path, "fort.35": f35_path}
+        if self.radial is not None:
+            out["tmatrix.rad"] = rad_path
+            out["fort.55"] = f55_path
+        if write_cluster:
+            out["cluster.clu"] = clu_path
+        return out
 
     def export_edac(self, folder: str | pathlib.Path, comp: str = "tmatrix") -> dict[str, pathlib.Path]:
         """Export EDAC external phases/tmatrix files (`phases_proto_*.dat`) in canonical e^{+ikr} convention."""
+        if comp not in ("tmatrix", "tl", "complex", "real"):
+            raise ValueError(f"Unsupported EDAC component tag: {comp!r}")
         out_dir = pathlib.Path(folder)
         out_dir.mkdir(parents=True, exist_ok=True)
         tm = self.tmatrix
@@ -340,7 +348,11 @@ class Calculator:
         self.visualize = bool(_pick(visualize, base.execution.visualize))
         self.s02 = float(_pick(s02, base.continuum.s02))
         self.default_core_hole_level = base.core_hole.level
+        self._explicit_core_hole_fraction = core_hole_fraction is not _UNSET
         self.core_hole_fraction = float(_pick(core_hole_fraction, base.core_hole.fraction))
+        self._explicit_charge_relaxation = (
+            charge_relaxation is not _UNSET and charge_relaxation is not None
+        )
         self.default_charge_relaxation = (
             base.core_hole.relaxed if charge_relaxation is _UNSET or charge_relaxation is None else bool(charge_relaxation)
         )
@@ -382,7 +394,11 @@ class Calculator:
             ),
             optical=OpticalConfig(
                 gamma_ev=self.gamma_ev,
-                imfp=self.imfp if not callable(self.imfp) else "callable",
+                imfp=(
+                    self.imfp.tolist()
+                    if isinstance(self.imfp, np.ndarray)
+                    else (self.imfp if not callable(self.imfp) else "callable")
+                ),
                 imfp_params=dict(self.imfp_params) if self.imfp_params is not None else None,
                 v0_shift_ev=self.v0_shift_ev,
             ),
@@ -417,6 +433,7 @@ class Calculator:
         t_arr = np.zeros((n_e, n_p, nl), dtype=np.complex128)
         tm_arr = np.zeros((n_e, n_p, nl), dtype=np.complex128)
         d_arr = np.zeros((n_e, n_p, nl), dtype=np.complex128)
+        dm_arr = np.zeros((n_e, n_p, nl), dtype=np.complex128)
         for ie in range(n_e):
             for ip in range(n_p):
                 ent = tm.table[ie][ip]
@@ -425,6 +442,7 @@ class Calculator:
                 t_arr[ie, ip, :lu] = ent.t
                 tm_arr[ie, ip, :lu] = ent.t_minus
                 d_arr[ie, ip, :lu] = ent.delta
+                dm_arr[ie, ip, :lu] = ent.delta_minus
         arrs: dict[str, np.ndarray] = {
             "mt_scalars": np.array([mt.n_atoms, mt.n_prototypes, mt.v_cons_ry, mt.rho_int, mt.rs_int, mt.ef_tr_ry, int(mt.xc_mode)], dtype=np.float64),
             "atom_to_proto": np.asarray(mt.atom_to_proto, dtype=np.int64),
@@ -439,6 +457,7 @@ class Calculator:
             "t": t_arr,
             "t_minus": tm_arr,
             "delta": d_arr,
+            "delta_minus": dm_arr,
             "meta_json": np.array([json.dumps({"tel": result.telemetry, "max_l": tm.max_l_global, "rel": int(tm.rel_mode), "lmode": int(tm.lmax_mode)})]),
         }
         for ip, p in enumerate(mt.prototypes):
@@ -496,6 +515,7 @@ class Calculator:
         meta = json.loads(str(arrs["meta_json"][0]))
         lmax_mat = arrs["lmax_used"]
         t_arr, tm_arr, d_arr = arrs["t"], arrs["t_minus"], arrs["delta"]
+        dm_arr = arrs["delta_minus"] if "delta_minus" in arrs else d_arr
         n_e, n_p = lmax_mat.shape
         table: list[list[PrototypeTMatrix]] = []
         for ie in range(n_e):
@@ -510,6 +530,7 @@ class Calculator:
                         t=t_arr[ie, ip, : lu + 1],
                         t_minus=tm_arr[ie, ip, : lu + 1],
                         delta=d_arr[ie, ip, : lu + 1],
+                        delta_minus=dm_arr[ie, ip, : lu + 1],
                     )
                 )
             table.append(row)
@@ -593,32 +614,58 @@ class Calculator:
             from .viz import view_cluster
 
             view_cluster(cl, block=False)
-        # Apply requested core-hole label / fraction cleanly when not already matching
+        # Apply requested core-hole label / fraction / charge_relaxation cleanly
         holes = list(cl.core_hole_labels) if cl.core_hole_labels is not None else [None] * cl.n_atoms
+        frac_explicit = (core_hole_fraction is not None) or self._explicit_core_hole_fraction
+        needs_leed_clear = (spec_up == "LEED") and any(h is not None for h in holes)
         needs_hole_update = (hole_label is not None) and (holes[cl.absorber_index] != hole_label)
         needs_frac_update = (
-            (frac_val != 1.0)
+            frac_explicit
             and (
                 cl.core_hole_fraction is None
                 or abs(float(cl.core_hole_fraction[cl.absorber_index]) - frac_val) > 1e-9
             )
         )
-        if needs_hole_update or needs_frac_update:
-            if hole_label is not None:
-                holes[cl.absorber_index] = hole_label
-            chf = (
-                np.array(cl.core_hole_fraction, dtype=np.float64, copy=True)
-                if cl.core_hole_fraction is not None
-                else np.ones(cl.n_atoms, dtype=np.float64)
+        needs_relax_update = (
+            (cl.charge_relaxation is None and not self.default_charge_relaxation)
+            or (
+                self._explicit_charge_relaxation
+                and (
+                    cl.charge_relaxation is None
+                    or bool(cl.charge_relaxation[cl.absorber_index]) != self.default_charge_relaxation
+                )
             )
-            chf[cl.absorber_index] = frac_val
+        )
+        if needs_leed_clear or needs_hole_update or needs_frac_update or needs_relax_update:
+            new_holes = [None] * cl.n_atoms if needs_leed_clear else (holes if hole_label is not None else cl.core_hole_labels)
+            if hole_label is not None:
+                assert new_holes is not None
+                new_holes[cl.absorber_index] = hole_label
+            if needs_frac_update:
+                chf = (
+                    np.array(cl.core_hole_fraction, dtype=np.float64, copy=True)
+                    if cl.core_hole_fraction is not None
+                    else np.ones(cl.n_atoms, dtype=np.float64)
+                )
+                chf[cl.absorber_index] = frac_val
+            else:
+                chf = cl.core_hole_fraction
+            if needs_relax_update:
+                crelax = (
+                    np.array(cl.charge_relaxation, dtype=np.int32, copy=True)
+                    if cl.charge_relaxation is not None
+                    else np.ones(cl.n_atoms, dtype=np.int32)
+                )
+                crelax[cl.absorber_index] = 1 if self.default_charge_relaxation else 0
+            else:
+                crelax = cl.charge_relaxation
             cl = Cluster(
                 symbols=cl.symbols,
                 positions_angstrom=cl.positions_angstrom,
                 absorber_index=cl.absorber_index,
                 ionicity=cl.ionicity,
-                charge_relaxation=cl.charge_relaxation,
-                core_hole_labels=holes if hole_label is not None else cl.core_hole_labels,
+                charge_relaxation=crelax,
+                core_hole_labels=new_holes,
                 r_mt_angstrom=cl.r_mt_angstrom,
                 core_hole_fraction=chf,
                 overlap_override=cl.overlap_override,
@@ -636,7 +683,14 @@ class Calculator:
             "ptol": self.proto_tol_bohr,
             "be": self.backend,
             "prec": self.precision,
+            "relax": bool(self.default_charge_relaxation),
         }
+        imfp_is_callable = callable(self.imfp)
+        imfp_key = (
+            self.imfp.tolist()
+            if isinstance(self.imfp, np.ndarray)
+            else (self.imfp if not imfp_is_callable else "callable")
+        )
         mt_key = TarisCache.make_mt_key(cl, pot_params) if self.cache is not None else ""
         calc_params = {
             "spec": self.spectroscopy,
@@ -647,7 +701,7 @@ class Calculator:
             "mtl": self.max_tl,
             "tlt": self.tl_threshold,
             "gamma": self.gamma_ev,
-            "imfp": self.imfp if not callable(self.imfp) else repr(self.imfp),
+            "imfp": imfp_key,
             "imfp_p": self.imfp_params,
             "v0s": self.v0_shift_ev,
             "rpo": self.real_phases_only,
@@ -658,10 +712,13 @@ class Calculator:
         }
         res_key = TarisCache.make_result_key(mt_key, energies_ev, calc_params) if self.cache is not None else ""
 
-        if self.cache is not None:
+        if self.cache is not None and not imfp_is_callable:
             disk_arrs = self.cache.get_disk(res_key)
             if disk_arrs is not None:
-                return self._deserialize_from_npz(disk_arrs, cl, hole_label)
+                try:
+                    return self._deserialize_from_npz(disk_arrs, cl, hole_label)
+                except (KeyError, ValueError, TypeError, json.JSONDecodeError):
+                    pass
 
         mt = self.cache.get_mt(mt_key) if self.cache is not None else None
         cache_hit = "l2_mt" if mt is not None else "none"
@@ -742,7 +799,7 @@ class Calculator:
             telemetry=tel,
             config=self.config,
         )
-        if self.cache is not None and self.cache.config.disk_dir:
+        if self.cache is not None and self.cache.config.disk_dir and not imfp_is_callable:
             self.cache.put_disk(res_key, self._serialize_to_npz(res))
         return res
 

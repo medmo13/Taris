@@ -98,23 +98,27 @@ def compute_radial_integrals(
         q_re, q_im = np.empty(3, dtype=np.float64), np.empty(3, dtype=np.float64)
 
         for ie in range(n_e):
-            lib.taris_rad_get_energy(
+            rc = lib.taris_rad_get_energy(
                 ctypes.c_void_p(handle), ie, 0,
                 d_re.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
                 d_im.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
                 q_re.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
                 q_im.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
             )
+            if rc != 0:
+                raise RuntimeError(f"taris_rad_get_energy(ie={ie}, so=0) failed with code {rc}")
             e1[ie] = d_re + 1j * d_im
             e2[ie] = q_re + 1j * q_im
 
-            lib.taris_rad_get_energy(
+            rc = lib.taris_rad_get_energy(
                 ctypes.c_void_p(handle), ie, 1,
                 d_re.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
                 d_im.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
                 q_re.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
                 q_im.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
             )
+            if rc != 0:
+                raise RuntimeError(f"taris_rad_get_energy(ie={ie}, so=1) failed with code {rc}")
             e1_so[ie] = d_re + 1j * d_im
             e2_so[ie] = q_re + 1j * q_im
     finally:

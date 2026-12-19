@@ -28,6 +28,41 @@ constexpr double kPi = 3.14159265358979323846;
 constexpr double kTailVThresh = 1e-13;    /* Skip neighbor where |r * V| < 1e-13 */
 constexpr double kTailRhoThresh = 1e-14;  /* and |rho_rad| < 1e-14 */
 
+bool is_uniform_log_grid(const std::vector<double>& r) {
+    if (r.size() < 2) return true;
+    if (r.front() <= 0.0) return false;
+    for (size_t i = 1; i < r.size(); ++i) {
+        if (r[i] <= r[i - 1]) return false;
+    }
+    if (r.size() == 2) return true;
+    const double ratio = std::pow(r.back() / r.front(), 1.0 / static_cast<double>(r.size() - 1));
+    for (size_t i = 1; i < r.size(); ++i) {
+        const double ri = r[i] / r[i - 1];
+        if (std::abs(ri - ratio) > 1e-6 * ratio) return false;
+    }
+    return true;
+}
+
+double eval_g_general(
+    const std::vector<double>& r_src,
+    const std::vector<double>& f_src,
+    bool is_rho_rad,
+    double s) {
+    auto g_at = [&](size_t idx) -> double {
+        return is_rho_rad ? (f_src[idx] / r_src[idx]) : (r_src[idx] * f_src[idx]);
+    };
+    const size_t n = r_src.size();
+    if (s <= r_src.front()) return g_at(0);
+    if (s >= r_src.back()) return 0.0;
+    auto it = std::upper_bound(r_src.begin(), r_src.end(), s);
+    const size_t hi = std::min(static_cast<size_t>(it - r_src.begin()), n - 1);
+    const size_t lo = (hi > 0) ? (hi - 1) : 0;
+    const double denom = r_src[hi] - r_src[lo];
+    if (denom <= 0.0) return g_at(lo);
+    const double t = (s - r_src[lo]) / denom;
+    return (1.0 - t) * g_at(lo) + t * g_at(hi);
+}
+
 double eval_g_on_log_grid(
     const std::vector<double>& r_src,
     const std::vector<double>& f_src,
@@ -70,7 +105,8 @@ double integrate_segment(
     const std::vector<double>& f_src,
     double a,
     double b,
-    bool is_rho_rad) {
+    bool is_rho_rad,
+    bool log_spaced = true) {
     if (b <= a) return 0.0;
     const double r_max = r_src.back();
     const double b_eff = std::min(b, r_max);
@@ -79,7 +115,9 @@ double integrate_segment(
 
     auto integrand = [&](double s) -> double {
         if (s <= 0.0) return is_rho_rad ? 0.0 : (r_src.front() * f_src.front());
-        return eval_g_on_log_grid(r_src, f_src, is_rho_rad, s);
+        return log_spaced
+            ? eval_g_on_log_grid(r_src, f_src, is_rho_rad, s)
+            : eval_g_general(r_src, f_src, is_rho_rad, s);
     };
 
     /* Collect source breakpoints strictly inside (a_eff, b_eff) */
@@ -569,12 +607,18 @@ void lowdin_spherical_average(
         return;
     }
     out_add.resize(r_dst.size(), 0.0);
-    if (r_dst.size() > 16 && r_src.size() >= 2) {
+    const bool log_spaced = is_uniform_log_grid(r_src);
+    if (log_spaced && r_dst.size() > 16 && r_src.size() >= 2) {
         static const std::vector<double> kEmpty;
         const SpeciesLowdinTable tbl = is_rho_rad
             ? build_species_lowdin_table(r_src, kEmpty, f_src)
             : build_species_lowdin_table(r_src, f_src, kEmpty);
         lowdin_accumulate_single_from_table(tbl, d_bohr, r_dst, is_rho_rad, out_add);
+        for (size_t i = 0; i < r_dst.size(); ++i) {
+            if (r_dst[i] == 0.0 && !is_rho_rad && d_bohr < r_src.back()) {
+                out_add[i] += eval_g_on_log_grid(r_src, f_src, false, d_bohr) / d_bohr;
+            }
+        }
         return;
     }
     const double r_tail = r_src.back();
@@ -582,10 +626,19 @@ void lowdin_spherical_average(
 
     for (size_t i = 0; i < r_dst.size(); ++i) {
         const double r = r_dst[i];
+        if (r == 0.0) {
+            if (!is_rho_rad && d_bohr < r_tail) {
+                const double g_d = log_spaced
+                    ? eval_g_on_log_grid(r_src, f_src, false, d_bohr)
+                    : eval_g_general(r_src, f_src, false, d_bohr);
+                out_add[i] += g_d / d_bohr;
+            }
+            continue;
+        }
         const double a = std::abs(d_bohr - r);
         if (a >= r_tail) continue;
         const double b = d_bohr + r;
-        const double integral = integrate_segment(r_src, f_src, a, b, is_rho_rad);
+        const double integral = integrate_segment(r_src, f_src, a, b, is_rho_rad, log_spaced);
         if (is_rho_rad) {
             out_add[i] += r * inv_2d * integral;
         } else {
@@ -638,7 +691,29 @@ MuffinTinModel build_muffintin_model_ex(
     model.radius_overlapping = radius_overlapping;
     model.hydrogen_radius_bohr = hydrogen_radius_bohr;
 
+    if (!std::isfinite(radius_overlapping) || radius_overlapping <= -1.0 ||
+        !std::isfinite(hydrogen_radius_bohr) ||
+        !std::isfinite(alpha_xalpha) ||
+        !std::isfinite(proto_tol_bohr)) {
+        if (out_err) *out_err = 1;
+        return {};
+    }
+
     for (size_t i = 0; i < nat; ++i) {
+        if (!std::isfinite(sites[i].x_bohr) || !std::isfinite(sites[i].y_bohr) ||
+            !std::isfinite(sites[i].z_bohr) || !std::isfinite(sites[i].ionicity) ||
+            !std::isfinite(sites[i].core_hole_fraction) ||
+            !std::isfinite(sites[i].r_mt_override_bohr) ||
+            !std::isfinite(sites[i].overlap_override)) {
+            if (out_err) *out_err = 1;
+            return {};
+        }
+        if (sites[i].overlap_override >= -1.0 && sites[i].overlap_override < 0.0) {
+            /* Negative overlap_override is the documented sentinel for "unset" */
+        } else if (sites[i].overlap_override < -1.0) {
+            if (out_err) *out_err = 1;
+            return {};
+        }
         if (sites[i].z == 0 && (sites[i].is_absorber || !sites[i].core_hole.empty())) {
             if (out_err) *out_err = 8;
             return {};

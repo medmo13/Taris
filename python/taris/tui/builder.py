@@ -217,7 +217,10 @@ def parse_facet(text: str) -> tuple[int, int, int]:
     if not cleaned:
         raise ValueError("Miller indices cannot be empty (e.g. 1,1,1).")
     if re.fullmatch(r"[+-]?\d[+-]?\d[+-]?\d", cleaned) and len(cleaned) == 3 and cleaned.isdigit():
-        return (int(cleaned[0]), int(cleaned[1]), int(cleaned[2]))
+        h, k, l = int(cleaned[0]), int(cleaned[1]), int(cleaned[2])
+        if (h, k, l) == (0, 0, 0):
+            raise ValueError("Miller indices cannot be (0, 0, 0).")
+        return (h, k, l)
     toks = [t for t in re.split(r"[\s,;]+", cleaned) if t]
     if len(toks) != 3:
         raise ValueError(f"Expected 3 Miller indices (h,k,l), got {text!r}.")
@@ -459,15 +462,23 @@ def _format_op_call(op: ModOp, var_name: str) -> str:
         dxy = p.get("dxy", (0.0, 0.0))
         return f"{var_name} = taris.surface.move_adsorbate({var_name}, dz={float(p.get('dz', 0.0)):.3f}, dxy=({float(dxy[0]):.3f}, {float(dxy[1]):.3f}))"
     if op.kind == "vacancy":
-        return f"{var_name} = taris.surface.add_vacancy({var_name}, target={parse_target(str(p.get('target', 'nearest_neighbor')))!r}, shell={int(p.get('shell', 1))})"
+        sym_arg = f", symbol={p.get('symbol')!r}" if p.get("symbol") else ""
+        return f"{var_name} = taris.surface.add_vacancy({var_name}, target={parse_target(str(p.get('target', 'nearest_neighbor')))!r}, shell={int(p.get('shell', 1))}{sym_arg})"
     if op.kind == "substitutional":
-        return f"{var_name} = taris.surface.add_substitutional({var_name}, {str(p.get('dopant', 'Ag'))!r}, target={parse_target(str(p.get('target', 'nearest_neighbor')))!r}, shell={int(p.get('shell', 1))})"
+        sym_arg = f", symbol={p.get('symbol')!r}" if p.get("symbol") else ""
+        return f"{var_name} = taris.surface.add_substitutional({var_name}, {str(p.get('dopant', 'Ag'))!r}, target={parse_target(str(p.get('target', 'nearest_neighbor')))!r}, shell={int(p.get('shell', 1))}{sym_arg})"
     if op.kind == "interstitial":
         return f"{var_name} = taris.surface.add_interstitial({var_name}, {str(p.get('symbol', 'H'))!r}, position={p.get('position')!r})"
     if op.kind == "relax_layer":
         return f"{var_name} = taris.surface.relax_layer({var_name}, layer={int(p.get('layer', 1))}, dz_angstrom={float(p.get('dz_angstrom', 0.0)):.3f}, dr_radial_angstrom={float(p.get('dr_radial_angstrom', 0.0)):.3f})"
     if op.kind == "voronoi_es":
-        return f"{var_name} = taris.surface.add_empty_spheres({var_name}, r_min={float(p.get('r_min', 0.55)):.3f}, max_empty_spheres={int(p.get('max_empty_spheres', 16))})"
+        return (
+            f"{var_name} = taris.surface.add_empty_spheres({var_name}, "
+            f"r_min={float(p.get('r_min', 0.55)):.3f}, "
+            f"es_overlap={float(p.get('es_overlap', 0.0)):.3f}, "
+            f"at_overlap={float(p.get('at_overlap', 0.0)):.3f}, "
+            f"max_empty_spheres={int(p.get('max_empty_spheres', 16))})"
+        )
     return f"# unsupported op: {op.kind}"
 
 

@@ -102,6 +102,11 @@ class PrototypeTMatrix:
     t: np.ndarray        # complex128 shape (lmax_used+1,)
     t_minus: np.ndarray  # complex128 shape (lmax_used+1,) (j = l - 1/2 in SO; equals t in NR/SR)
     delta: np.ndarray    # complex128 shape (lmax_used+1,)
+    delta_minus: np.ndarray | None = None  # complex128 shape (lmax_used+1,) (j = l - 1/2 in SO; equals delta in NR/SR)
+
+    def __post_init__(self) -> None:
+        if self.delta_minus is None:
+            self.delta_minus = self.delta
 
 
 @dataclass
@@ -234,112 +239,128 @@ def compute_tmatrix(
     if err.value != 0 or not handle:
         raise RuntimeError(f"taris_compute_tmatrix_v2 failed with code {err.value}")
 
-    n_e = int(lib.taris_tmat_n_energies(ctypes.c_void_p(handle)))
-    n_p = int(lib.taris_tmat_n_prototypes(ctypes.c_void_p(handle)))
-    max_l_glob = int(lib.taris_tmat_max_l_global(ctypes.c_void_p(handle)))
+    try:
+        n_e = int(lib.taris_tmat_n_energies(ctypes.c_void_p(handle)))
+        n_p = int(lib.taris_tmat_n_prototypes(ctypes.c_void_p(handle)))
+        max_l_glob = int(lib.taris_tmat_max_l_global(ctypes.c_void_p(handle)))
 
-    c_dbl_p = ctypes.POINTER(ctypes.c_double)
-    c_int_p = ctypes.POINTER(ctypes.c_int)
-    bulk_fn = _get_tmat_bulk_fn(lib)
-    if bulk_fn is not None:
-        stride = max(1, max_l_glob + 1)
-        k_re = np.empty(n_e, dtype=np.float64)
-        k_im = np.empty(n_e, dtype=np.float64)
-        v_re = np.empty(n_e, dtype=np.float64)
-        v_im = np.empty(n_e, dtype=np.float64)
-        lmax_buf = np.empty((n_e, n_p), dtype=np.int32)
-        shape3 = (n_e, n_p, stride)
-        t_re = np.empty(shape3, dtype=np.float64)
-        t_im = np.empty(shape3, dtype=np.float64)
-        tm_re = np.empty(shape3, dtype=np.float64)
-        tm_im = np.empty(shape3, dtype=np.float64)
-        d_re = np.empty(shape3, dtype=np.float64)
-        d_im = np.empty(shape3, dtype=np.float64)
-        null_d = c_dbl_p()
-        rc = bulk_fn(
-            ctypes.c_void_p(handle),
-            stride,
-            k_re.ctypes.data_as(c_dbl_p),
-            k_im.ctypes.data_as(c_dbl_p),
-            v_re.ctypes.data_as(c_dbl_p),
-            v_im.ctypes.data_as(c_dbl_p),
-            lmax_buf.ctypes.data_as(c_int_p),
-            t_re.ctypes.data_as(c_dbl_p),
-            t_im.ctypes.data_as(c_dbl_p),
-            tm_re.ctypes.data_as(c_dbl_p),
-            tm_im.ctypes.data_as(c_dbl_p),
-            d_re.ctypes.data_as(c_dbl_p),
-            d_im.ctypes.data_as(c_dbl_p),
-            null_d,
-            null_d,
-        )
-        if rc != 0:
-            raise RuntimeError(f"taris_tmatrix_unpack_bulk failed with code {rc}")
-        k_eff = k_re + 1j * k_im
-        v0_ry = v_re + 1j * v_im
-        t_all = t_re + 1j * t_im
-        tm_all = tm_re + 1j * tm_im
-        d_all = d_re + 1j * d_im
-        lmax_rows = lmax_buf.tolist()
-        proto_cls = PrototypeTMatrix
-        table = [
-            [
-                proto_cls(
-                    energy_idx=ie,
-                    proto_idx=ip,
-                    lmax_used=lu,
-                    t=t_row[ip, : lu + 1],
-                    t_minus=tm_row[ip, : lu + 1],
-                    delta=d_row[ip, : lu + 1],
-                )
-                for ip, lu in enumerate(lmax_rows[ie])
-            ]
-            for ie, (t_row, tm_row, d_row) in enumerate(zip(t_all, tm_all, d_all))
-        ]
-    else:
-        k_eff = np.empty(n_e, dtype=np.complex128)
-        v0_ry = np.empty(n_e, dtype=np.complex128)
-        kre, kim = ctypes.c_double(0.0), ctypes.c_double(0.0)
-        vre, vim = ctypes.c_double(0.0), ctypes.c_double(0.0)
-        for ie in range(n_e):
-            lib.taris_tmat_k_eff(ctypes.c_void_p(handle), ie, ctypes.byref(kre), ctypes.byref(kim))
-            lib.taris_tmat_v0_ry(ctypes.c_void_p(handle), ie, ctypes.byref(vre), ctypes.byref(vim))
-            k_eff[ie] = kre.value + 1j * kim.value
-            v0_ry[ie] = vre.value + 1j * vim.value
-
-        table: list[list[PrototypeTMatrix]] = []
-        for ie in range(n_e):
-            row: list[PrototypeTMatrix] = []
-            for ip in range(n_p):
-                lu = int(lib.taris_tmat_entry_lmax(ctypes.c_void_p(handle), ie, ip))
-                n_ch = lu + 1
-                tre, tim = np.empty(n_ch, dtype=np.float64), np.empty(n_ch, dtype=np.float64)
-                tmre, tmim = np.empty(n_ch, dtype=np.float64), np.empty(n_ch, dtype=np.float64)
-                dre, dim = np.empty(n_ch, dtype=np.float64), np.empty(n_ch, dtype=np.float64)
-                rc = lib.taris_tmat_get_entry(
-                    ctypes.c_void_p(handle),
-                    ie,
-                    ip,
-                    tre.ctypes.data_as(c_dbl_p),
-                    tim.ctypes.data_as(c_dbl_p),
-                    tmre.ctypes.data_as(c_dbl_p),
-                    tmim.ctypes.data_as(c_dbl_p),
-                    dre.ctypes.data_as(c_dbl_p),
-                    dim.ctypes.data_as(c_dbl_p),
-                )
-                if rc != 0:
-                    raise RuntimeError(f"taris_tmat_get_entry failed with code {rc}")
-                row.append(
-                    PrototypeTMatrix(
+        c_dbl_p = ctypes.POINTER(ctypes.c_double)
+        c_int_p = ctypes.POINTER(ctypes.c_int)
+        bulk_fn = _get_tmat_bulk_fn(lib)
+        if bulk_fn is not None:
+            stride = max(1, max_l_glob + 1)
+            k_re = np.empty(n_e, dtype=np.float64)
+            k_im = np.empty(n_e, dtype=np.float64)
+            v_re = np.empty(n_e, dtype=np.float64)
+            v_im = np.empty(n_e, dtype=np.float64)
+            lmax_buf = np.empty((n_e, n_p), dtype=np.int32)
+            shape3 = (n_e, n_p, stride)
+            t_re = np.empty(shape3, dtype=np.float64)
+            t_im = np.empty(shape3, dtype=np.float64)
+            tm_re = np.empty(shape3, dtype=np.float64)
+            tm_im = np.empty(shape3, dtype=np.float64)
+            d_re = np.empty(shape3, dtype=np.float64)
+            d_im = np.empty(shape3, dtype=np.float64)
+            dm_re = np.empty(shape3, dtype=np.float64)
+            dm_im = np.empty(shape3, dtype=np.float64)
+            rc = bulk_fn(
+                ctypes.c_void_p(handle),
+                stride,
+                k_re.ctypes.data_as(c_dbl_p),
+                k_im.ctypes.data_as(c_dbl_p),
+                v_re.ctypes.data_as(c_dbl_p),
+                v_im.ctypes.data_as(c_dbl_p),
+                lmax_buf.ctypes.data_as(c_int_p),
+                t_re.ctypes.data_as(c_dbl_p),
+                t_im.ctypes.data_as(c_dbl_p),
+                tm_re.ctypes.data_as(c_dbl_p),
+                tm_im.ctypes.data_as(c_dbl_p),
+                d_re.ctypes.data_as(c_dbl_p),
+                d_im.ctypes.data_as(c_dbl_p),
+                dm_re.ctypes.data_as(c_dbl_p),
+                dm_im.ctypes.data_as(c_dbl_p),
+            )
+            if rc != 0:
+                raise RuntimeError(f"taris_tmatrix_unpack_bulk failed with code {rc}")
+            k_eff = k_re + 1j * k_im
+            v0_ry = v_re + 1j * v_im
+            t_all = t_re + 1j * t_im
+            tm_all = tm_re + 1j * tm_im
+            d_all = d_re + 1j * d_im
+            dm_all = dm_re + 1j * dm_im
+            lmax_rows = lmax_buf.tolist()
+            proto_cls = PrototypeTMatrix
+            table = [
+                [
+                    proto_cls(
                         energy_idx=ie,
                         proto_idx=ip,
                         lmax_used=lu,
-                        t=tre + 1j * tim,
-                        t_minus=tmre + 1j * tmim,
-                        delta=dre + 1j * dim,
+                        t=t_row[ip, : lu + 1],
+                        t_minus=tm_row[ip, : lu + 1],
+                        delta=d_row[ip, : lu + 1],
+                        delta_minus=dm_row[ip, : lu + 1],
                     )
-                )
-            table.append(row)
+                    for ip, lu in enumerate(lmax_rows[ie])
+                ]
+                for ie, (t_row, tm_row, d_row, dm_row) in enumerate(zip(t_all, tm_all, d_all, dm_all))
+            ]
+        else:
+            k_eff = np.empty(n_e, dtype=np.complex128)
+            v0_ry = np.empty(n_e, dtype=np.complex128)
+            kre, kim = ctypes.c_double(0.0), ctypes.c_double(0.0)
+            vre, vim = ctypes.c_double(0.0), ctypes.c_double(0.0)
+            for ie in range(n_e):
+                lib.taris_tmat_k_eff(ctypes.c_void_p(handle), ie, ctypes.byref(kre), ctypes.byref(kim))
+                lib.taris_tmat_v0_ry(ctypes.c_void_p(handle), ie, ctypes.byref(vre), ctypes.byref(vim))
+                k_eff[ie] = kre.value + 1j * kim.value
+                v0_ry[ie] = vre.value + 1j * vim.value
+
+            table: list[list[PrototypeTMatrix]] = []
+            for ie in range(n_e):
+                row: list[PrototypeTMatrix] = []
+                for ip in range(n_p):
+                    lu = int(lib.taris_tmat_entry_lmax(ctypes.c_void_p(handle), ie, ip))
+                    n_ch = lu + 1
+                    tre, tim = np.empty(n_ch, dtype=np.float64), np.empty(n_ch, dtype=np.float64)
+                    tmre, tmim = np.empty(n_ch, dtype=np.float64), np.empty(n_ch, dtype=np.float64)
+                    dre, dim = np.empty(n_ch, dtype=np.float64), np.empty(n_ch, dtype=np.float64)
+                    rc = lib.taris_tmat_get_entry(
+                        ctypes.c_void_p(handle),
+                        ie,
+                        ip,
+                        tre.ctypes.data_as(c_dbl_p),
+                        tim.ctypes.data_as(c_dbl_p),
+                        tmre.ctypes.data_as(c_dbl_p),
+                        tmim.ctypes.data_as(c_dbl_p),
+                        dre.ctypes.data_as(c_dbl_p),
+                        dim.ctypes.data_as(c_dbl_p),
+                    )
+                    if rc != 0:
+                        raise RuntimeError(f"taris_tmat_get_entry failed with code {rc}")
+                    t_m = tmre + 1j * tmim
+                    d_p = dre + 1j * dim
+                    if rel_enum == RelativisticMode.SO:
+                        d_m = -0.5j * np.log(1.0 + 2.0j * t_m)
+                        if d_m.size > 0:
+                            d_m[0] = 0.0 + 0.0j
+                    else:
+                        d_m = d_p
+                    row.append(
+                        PrototypeTMatrix(
+                            energy_idx=ie,
+                            proto_idx=ip,
+                            lmax_used=lu,
+                            t=tre + 1j * tim,
+                            t_minus=t_m,
+                            delta=d_p,
+                            delta_minus=d_m,
+                        )
+                    )
+                table.append(row)
+    except Exception:
+        lib.taris_free_tmatrix(ctypes.c_void_p(handle))
+        raise
 
     return TMatrixResult(
         energies_ev=e_ev,

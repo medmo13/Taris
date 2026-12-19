@@ -96,8 +96,8 @@ def parse_energy_spec(spec: str) -> list[float]:
         vals = np.linspace(lo, hi, n).tolist()
     else:
         vals = [float(tok.strip()) for tok in s.split(",") if tok.strip()]
-    if not vals or any(v <= 0.0 for v in vals):
-        raise ValueError("All kinetic energies must be > 0 eV.")
+    if not vals or any((not np.isfinite(v)) or v <= 0.0 for v in vals):
+        raise ValueError("All kinetic energies must be finite and > 0 eV.")
     return [float(v) for v in vals]
 
 
@@ -142,7 +142,7 @@ def generate_reproducible_script(
     if has_es:
         lines += [
             "",
-            f"bo = taris.optimize_empty_spheres(cluster, level={state.level!r}, max_empty_spheres={state.bo_max_es}, n_init={state.bo_n_init}, n_iter={state.bo_n_iter})",
+            f"bo = taris.optimize_empty_spheres(cluster, level={state.level!r}, xc={state.xc!r}, relativity={state.relativity!r}, max_empty_spheres={state.bo_max_es}, n_init={state.bo_n_init}, n_iter={state.bo_n_iter})",
             "cluster = bo.best_cluster",
         ]
 
@@ -1166,14 +1166,19 @@ class TarisTUI(App[None]):
                 disp = rgb[y0:y1, x0:x1]
             else:
                 disp = rgb
-            canvas = self.query_one("#cluster-canvas", Static)
-            w = max(48, min(88, (canvas.size.width or 82) - 4))
-            h = max(18, min(30, (canvas.size.height or 24) - 2))
+            def _read_canvas_size() -> tuple[int, int]:
+                c = self.query_one("#cluster-canvas", Static)
+                return (
+                    max(48, min(88, (c.size.width or 82) - 4)),
+                    max(18, min(30, (c.size.height or 24) - 2)),
+                )
+
+            w, h = self.call_from_thread(_read_canvas_size)
             asp = disp.shape[1] / max(1, disp.shape[0])
             cols = min(w, max(24, int(round(h * 2.0 * asp))))
             rows = max(10, min(h, int(round(cols / max(0.2, 2.0 * asp)))))
             txt = rgb_to_halfblock(disp, cols=cols, rows=rows)
-            self.call_from_thread(canvas.update, txt)
+            self.call_from_thread(lambda: self.query_one("#cluster-canvas", Static).update(txt))
         except Exception as exc:
             self.call_from_thread(self._log, f"[yellow]Render note:[/] {exc}")
 
@@ -1187,7 +1192,7 @@ class TarisTUI(App[None]):
             self.call_from_thread(self._log, "[yellow]Build or load a cluster first.[/]")
             return
         self._busy = True
-        state = self.read_state()
+        state = self.call_from_thread(self.read_state)
         try:
             energies = parse_energy_spec(state.energy_spec)
             imfp_arg = None if state.imfp == "auto" else state.imfp
@@ -1233,7 +1238,7 @@ class TarisTUI(App[None]):
             self.call_from_thread(self._log, "[yellow]Build or load a cluster first.[/]")
             return
         self._busy = True
-        state = self.read_state()
+        state = self.call_from_thread(self.read_state)
         use_init = n_init if n_init is not None else state.bo_n_init
         use_iter = n_iter if n_iter is not None else state.bo_n_iter
         use_max = max_es if max_es is not None else state.bo_max_es
@@ -1259,10 +1264,15 @@ class TarisTUI(App[None]):
             self.call_from_thread(self._update_cluster_meta)
             self.call_from_thread(self._populate_bo_view)
             self.call_from_thread(self._refresh_script_preview)
+            emt_b = bo.baseline_metrics.get("interstitial_std_ev")
+            emt_o = bo.best_metrics.get("interstitial_std_ev")
+            if emt_b is not None and emt_o is not None:
+                metric_txt = f"E_MT {float(emt_b):.2f} → {float(emt_o):.2f} eV (loss {bo.baseline_loss:.2f} → {bo.best_loss:.2f})"
+            else:
+                metric_txt = f"loss {bo.baseline_loss:.2f} → {bo.best_loss:.2f}"
             self.call_from_thread(
                 self._log,
-                f"[bold green]BO finished[/] in {dt:.2f} s — placed {n_es} Z=0 ES, "
-                f"E_MT {bo.baseline_loss:.2f} → {bo.best_loss:.2f} eV.",
+                f"[bold green]BO finished[/] in {dt:.2f} s — placed {n_es} Z=0 ES, {metric_txt}.",
             )
             self._render_cluster_sync()
         except Exception as exc:
@@ -1397,28 +1407,38 @@ class TarisTUI(App[None]):
         void_b = 100.0 * float(bo.baseline_metrics.get("interstitial_frac", 0.0))
         void_o = 100.0 * float(bo.best_metrics.get("interstitial_frac", 0.0))
         n_es = _count_empty_spheres(bo.best_cluster)
+        emt_b = bo.baseline_metrics.get("interstitial_std_ev")
+        emt_o = bo.best_metrics.get("interstitial_std_ev")
+        has_emt = (emt_b is not None) and (emt_o is not None)
+        kpi_metric = (
+            f"[bold]E_MT:[/] {float(emt_b):.2f} → {float(emt_o):.2f} eV"
+            if has_emt
+            else f"[bold]Loss:[/] {bo.baseline_loss:.2f} → {bo.best_loss:.2f}"
+        )
         self.query_one("#bo-kpi", Static).update(
             f"[bold #f59e0b]BO ES:[/] {n_es}  |  "
-            f"[bold]E_MT:[/] {bo.baseline_loss:.2f} → {bo.best_loss:.2f} eV  |  "
+            f"{kpi_metric}  |  "
             f"[bold]Void:[/] {void_b:.0f}% → {void_o:.0f}%  |  "
             f"r_min={bp.get('r_min', 0.0):.2f} Å, α_ES={bp.get('es_overlap', 0.0):.2f}"
         )
-        losses = [float(h.get("loss", np.nan)) for h in bo.history]
-        evals = np.arange(1, len(losses) + 1, dtype=np.float64)
-        best_so_far = np.minimum.accumulate(np.asarray(losses, dtype=np.float64))
-        base_line = np.full_like(evals, float(bo.baseline_loss))
+        metric_key = "interstitial_std_ev" if has_emt else "loss"
+        vals = [float(h.get(metric_key, h.get("loss", np.nan))) for h in bo.history]
+        evals = np.arange(1, len(vals) + 1, dtype=np.float64)
+        best_so_far = np.minimum.accumulate(np.asarray(vals, dtype=np.float64))
+        base_val = float(emt_b) if has_emt else float(bo.baseline_loss)
+        base_line = np.full_like(evals, base_val)
         self.query_one("#plot-bo", Static).update(
             braille_plot(
                 [
                     ("No-ES base", evals, base_line, "#94a3b8"),
-                    ("Trial loss", evals, np.asarray(losses, dtype=np.float64), "#f59e0b"),
-                    ("Best E_MT", evals, best_so_far, "#38bdf8"),
+                    ("Trial E_MT" if has_emt else "Trial loss", evals, np.asarray(vals, dtype=np.float64), "#f59e0b"),
+                    ("Best E_MT" if has_emt else "Best loss", evals, best_so_far, "#38bdf8"),
                 ],
                 cols=64,
                 rows=9,
-                title="Bayesian Empty-Sphere Optimization Trace (Mode A: 3D L² E_MT)",
+                title="Bayesian Empty-Sphere Optimization Trace (Mode A: 3D L² E_MT)" if has_emt else "Bayesian Empty-Sphere Optimization Trace (Loss)",
                 xlabel="BO Evaluation",
-                ylabel="E_MT (eV)",
+                ylabel="E_MT (eV)" if has_emt else "Loss",
             )
         )
 

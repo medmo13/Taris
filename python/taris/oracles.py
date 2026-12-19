@@ -174,6 +174,8 @@ def solve_custom_continuum(
     bq_arr = np.ascontiguousarray(bound_q, dtype=np.float64) if bound_q is not None else None
     if bp_arr is not None and bp_arr.shape != r_arr.shape:
         raise ValueError("bound_p must match r_bohr shape")
+    if bq_arr is not None and bq_arr.shape != r_arr.shape:
+        raise ValueError("bound_q must match r_bohr shape")
 
     rmt = float(r_arr[-1] if r_mt_bohr is None else r_mt_bohr)
     nl = int(lmax) + 1

@@ -798,9 +798,11 @@ __device__ T dev_eval_dirac_hara_real(T rs, T e_above_ef_ry) {
     const T eta = sqrt(T(1) + eps);
 
     T bracket;
-    if (fabs(eta - T(1)) < T(1e-4)) {
+    const T near_tol = (sizeof(T) >= 8) ? T(1e-7) : T(1e-4);
+    if (fabs(eta - T(1)) < near_tol) {
         const T d = (eps > T(0)) ? (eps / (eta + T(1))) : T(0);
-        bracket = T(0.5) - T(0.5) * d * (log(T(0.5) * fmax(fabs(d), T(1e-12))) - T(0.5));
+        const T d_floor = (sizeof(T) >= 8) ? T(1e-15) : T(1e-12);
+        bracket = T(0.5) + T(0.5) * d * log(T(0.5) * fmax(fabs(d), d_floor));
     } else if (eta < T(1e-4)) {
         bracket = T(1) - (eta * eta) / T(3);
     } else {
@@ -921,13 +923,15 @@ __device__ inline T dev_eval_hl_real_table(
     const double* hl_coeffs,
     const int* hl_n) {
     const double* m = hl_meta + ie * 8;
-    const T rs_min = static_cast<T>(m[0]);
-    const T rs_max = static_cast<T>(m[1]);
-    if (rs_safe < rs_min || rs_safe > rs_max) {
+    const double rs_min_d = m[0];
+    const double rs_max_d = m[1];
+    const double rs_d = static_cast<double>(rs_safe);
+    if (rs_d < rs_min_d * (1.0 - 1e-6) || rs_d > rs_max_d * (1.0 + 1e-6)) {
         return T(0);
     }
     const T u_min = static_cast<T>(m[2]);
     const T u_max = static_cast<T>(m[3]);
+    const T u_clamped = fmin(fmax(u_rs, u_min), u_max);
     const bool has_cusp = (m[4] > 0.5);
     const T u_cusp = static_cast<T>(m[5]);
     const T s_left_max = static_cast<T>(m[6]);
@@ -938,12 +942,12 @@ __device__ inline T dev_eval_hl_real_table(
     const double* c_left = hl_coeffs + (ie * 2) * K;
     const double* c_right = c_left + K;
     if (!has_cusp) {
-        return dev_eval_cheb<T>(c_left, n_left, u_min, u_max, u_rs);
+        return dev_eval_cheb<T>(c_left, n_left, u_min, u_max, u_clamped);
     }
-    if (u_rs <= u_cusp) {
-        return dev_eval_cheb<T>(c_left, n_left, T(0), s_left_max, sqrt(fmax(T(0), u_cusp - u_rs)));
+    if (u_clamped <= u_cusp) {
+        return dev_eval_cheb<T>(c_left, n_left, T(0), s_left_max, sqrt(fmax(T(0), u_cusp - u_clamped)));
     }
-    return dev_eval_cheb<T>(c_right, n_right, T(0), s_right_max, sqrt(fmax(T(0), u_rs - u_cusp)));
+    return dev_eval_cheb<T>(c_right, n_right, T(0), s_right_max, sqrt(fmax(T(0), u_clamped - u_cusp)));
 }
 
 /* Precompute prototype-invariant rs and u_rs = log(rs) once per prototype */
@@ -1843,6 +1847,7 @@ int lowdin_superpose_gpu(
         gm.ng = ng;
         gm.p_list = p_list;
 
+        const double d_safe_min = r_need * 1.05;
         bool any_gemm = false;
         for (int sp_nbr = 0; sp_nbr < n_sp; ++sp_nbr) {
             if (sp_n[sp_nbr] == 0) continue;
@@ -1859,7 +1864,8 @@ int lowdin_superpose_gpu(
                 for (size_t j = 0; j < nat; ++j) {
                     if (j == static_cast<size_t>(rep) || site_species[j] != sp_nbr) continue;
                     const double d = drow[j];
-                    if (d <= d_cut && d > 1e-12) {
+                    /* Route close neighbors (d <= 1.05*r_need) to exact direct Lowdin to avoid cusp ringing */
+                    if (d <= d_cut && d > d_safe_min) {
                         edge_d.push_back(d);
                         if (d < d_min) d_min = d;
                         if (d > d_max) d_max = d;
@@ -1870,7 +1876,7 @@ int lowdin_superpose_gpu(
             total_edges = edge_d.size();
             if (total_edges == 0) continue;
 
-            const double d_lo = std::max(0.5, d_min * 0.995);
+            const double d_lo = std::max(1e-6, d_min * 0.995);
             const double d_hi = std::min(25.001, std::max(d_lo + 0.05, d_max * 1.001));
             const double log_span = std::log(d_hi / d_lo);
 
@@ -1915,9 +1921,11 @@ int lowdin_superpose_gpu(
             groups.push_back(std::move(gm));
         }
 
-        /* Collect any species pairs for this group that weren't dispatched to GEMM into direct CSR */
+        /* Always route uncovered (pid, sp_nbr) pairs and close edges (d <= d_safe_min) to direct CSR */
         for (int pid : p_list) {
-            bool covered_all = true;
+            const size_t rep = static_cast<size_t>(proto_rep_site[pid]);
+            const auto& drow = dist[rep];
+            bool needs_direct = false;
             for (int sp_nbr = 0; sp_nbr < n_sp; ++sp_nbr) {
                 if (sp_n[sp_nbr] == 0) continue;
                 bool in_gemm = false;
@@ -1930,11 +1938,23 @@ int lowdin_superpose_gpu(
                     }
                 }
                 if (!in_gemm) {
-                    covered_all = false;
+                    needs_direct = true;
                     break;
                 }
             }
-            if (!covered_all) {
+            if (!needs_direct) {
+                for (size_t j = 0; j < nat; ++j) {
+                    if (j == rep) continue;
+                    const int spj = site_species[j];
+                    if (sp_n[spj] == 0) continue;
+                    const double d = drow[j];
+                    if (d > 1e-12 && d <= d_safe_min && d <= std::min(25.0, sp_rtail[spj] + r_need)) {
+                        needs_direct = true;
+                        break;
+                    }
+                }
+            }
+            if (needs_direct) {
                 direct_pids.push_back(pid);
             }
         }
@@ -1954,11 +1974,19 @@ int lowdin_superpose_gpu(
             while (nr < nr_full && pot.r[nr] <= r_need) ++nr;
             nr = std::min(nr_full, std::max(nr + 4, 16));
 
-            /* Identify which sp_nbr are already covered by a GEMM task for this pid */
+            /* Identify which sp_nbr are covered by a GEMM task for this pid and its group's d_safe_min */
             std::vector<uint8_t> sp_covered(n_sp, 0);
+            double grp_d_safe_min = 0.0;
             for (const auto& gm : groups) {
                 if (gm.sp_self != pot.species_index) continue;
                 if (std::find(gm.p_list.begin(), gm.p_list.end(), pid) != gm.p_list.end()) {
+                    double grp_r_need = 0.0;
+                    for (int gp : gm.p_list) {
+                        grp_r_need = std::max(
+                            grp_r_need,
+                            std::max(prototypes[gp].r_ws_bohr, prototypes[gp].r_mt_bohr) * 1.08 + 0.25);
+                    }
+                    grp_d_safe_min = grp_r_need * 1.05;
                     for (int tidx : gm.task_indices) {
                         sp_covered[gemm_tasks[tidx].sp_nbr] = 1;
                     }
@@ -1972,8 +2000,9 @@ int lowdin_superpose_gpu(
             for (size_t j = 0; j < nat; ++j) {
                 if (j == rep) continue;
                 const int spj = site_species[j];
-                if (sp_n[spj] == 0 || sp_covered[spj]) continue;
+                if (sp_n[spj] == 0) continue;
                 const double d = drow[j];
+                if (sp_covered[spj] && d > grp_d_safe_min) continue;
                 if (d <= std::min(25.0, sp_rtail[spj] + r_need) && d > 1e-12) {
                     dir_csr_sp.push_back(spj);
                     dir_csr_d.push_back(d);
@@ -2036,7 +2065,7 @@ int lowdin_superpose_gpu(
             add_typed(d_sz, max_M * max_ng_pad, sizeof(__half)); /* d_W16 */
         }
         add_typed(h_sz, max_nr_pad, scalar_elem);
-        add_typed(h_sz, max_grp_h_w + 1024, scalar_elem);
+        add_typed(h_sz, max_grp_h_w + std::max<size_t>(1024, static_cast<size_t>(n_sp) * 64), scalar_elem);
         add_typed(h_sz, max_group_elems, sizeof(double));
         add_typed(h_sz, max_group_elems, sizeof(double));
     }
@@ -2365,7 +2394,11 @@ int lowdin_superpose_gpu(
             double* h_acc_dr = ctx.h_arena.alloc<double>(grp_elems);
             cudaMemcpyAsync(h_acc_dv, d_acc_dv, grp_elems * sizeof(double), cudaMemcpyDeviceToHost, stream);
             cudaMemcpyAsync(h_acc_dr, d_acc_drho_vol, grp_elems * sizeof(double), cudaMemcpyDeviceToHost, stream);
-            cudaStreamSynchronize(stream);
+            const cudaError_t sync_err = cudaStreamSynchronize(stream);
+    const cudaError_t last_err = cudaGetLastError();
+    if (sync_err != cudaSuccess || last_err != cudaSuccess) {
+        return 93;
+    }
 
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static) if(ng >= 16)
@@ -2464,7 +2497,11 @@ int lowdin_superpose_gpu(
 
             cudaMemcpyAsync(h_dv, d_dv, n_rdst * sizeof(double), cudaMemcpyDeviceToHost, stream);
             cudaMemcpyAsync(h_drho, d_drho, n_rdst * sizeof(double), cudaMemcpyDeviceToHost, stream);
-            cudaStreamSynchronize(stream);
+            const cudaError_t sync_err = cudaStreamSynchronize(stream);
+    const cudaError_t last_err = cudaGetLastError();
+    if (sync_err != cudaSuccess || last_err != cudaSuccess) {
+        return 93;
+    }
 
             for (int di = 0; di < nd; ++di) {
                 const int pid = dir_pid_map[di];
@@ -2518,7 +2555,11 @@ int lowdin_superpose_gpu(
 
             cudaMemcpyAsync(h_dv, d_dv, n_rdst * sizeof(float), cudaMemcpyDeviceToHost, stream);
             cudaMemcpyAsync(h_drho, d_drho, n_rdst * sizeof(float), cudaMemcpyDeviceToHost, stream);
-            cudaStreamSynchronize(stream);
+            const cudaError_t sync_err = cudaStreamSynchronize(stream);
+    const cudaError_t last_err = cudaGetLastError();
+    if (sync_err != cudaSuccess || last_err != cudaSuccess) {
+        return 93;
+    }
 
             for (int di = 0; di < nd; ++di) {
                 const int pid = dir_pid_map[di];
@@ -2533,7 +2574,11 @@ int lowdin_superpose_gpu(
     }
 
     cudaEventRecord(ctx.ev_stop, stream);
-    cudaEventSynchronize(ctx.ev_stop);
+    const cudaError_t ev_sync_err = cudaEventSynchronize(ctx.ev_stop);
+    const cudaError_t ev_last_err = cudaGetLastError();
+    if (ev_sync_err != cudaSuccess || ev_last_err != cudaSuccess) {
+        return 93;
+    }
     float elapsed_ms = 0.0f;
     cudaEventElapsedTime(&elapsed_ms, ctx.ev_start, ctx.ev_stop);
 
@@ -2687,7 +2732,7 @@ int compute_tmatrix_gpu(
             const int n_ch = (rel_mode_i == 2) ? (2 * l_cap + 1) : (l_cap + 1);
             for (int c = 0; c < n_ch; ++c) {
                 int l = (rel_mode_i == 2) ? ((c == 0) ? 0 : ((c + 1) >> 1)) : c;
-                if ((precision == 2 || precision == 3) && l > l_promote_thresh) {
+                if ((precision == 2 || precision == 3) && l >= l_promote_thresh) {
                     ++promoted_l_count;
                 }
                 if (keep_wf_proto && l <= 6) {
@@ -2697,10 +2742,12 @@ int compute_tmatrix_gpu(
                 }
             }
             if (precision == 2 || precision == 3) {
-                const int l_lo_hi = std::min(l_cap, l_promote_thresh);
-                const int ch_lo = (rel_mode_i == 2) ? (2 * l_lo_hi + 1) : (l_lo_hi + 1);
+                const int l_lo_max = std::min(l_cap, l_promote_thresh - 1);
+                const int ch_lo = (l_lo_max < 0)
+                    ? 0
+                    : ((rel_mode_i == 2) ? (2 * l_lo_max + 1) : (l_lo_max + 1));
                 max_ch_low = std::max(max_ch_low, ch_lo);
-                if (l_cap > l_promote_thresh) {
+                if (l_cap >= l_promote_thresh) {
                     const int ch_hi = n_ch - ch_lo;
                     max_ch_high = std::max(max_ch_high, ch_hi);
                 }
@@ -2901,8 +2948,8 @@ int compute_tmatrix_gpu(
                 d_proto_ieval, d_proto_rs, d_proto_u_rs, d_proto_vcoul,
                 d_vre_d, d_vim_d, nullptr, nullptr);
         } else if (need_dbl_pot) {
-            eval_vopt_kernel<float, true, true><<<grid, block, 0, stream>>>(
-                n_e, n_p, nr, xc_i, static_cast<float>(mt.alpha_xalpha), static_cast<float>(gamma),
+            eval_vopt_kernel<double, true, true><<<grid, block, 0, stream>>>(
+                n_e, n_p, nr, xc_i, mt.alpha_xalpha, gamma,
                 d_energies, d_imfp_vim, d_hl_meta, d_hl_coeffs, d_hl_n,
                 d_proto_ieval, d_proto_rs, d_proto_u_rs, d_proto_vcoul,
                 d_vre_d, d_vim_d, d_vre_f, d_vim_f);
@@ -2949,7 +2996,8 @@ int compute_tmatrix_gpu(
     auto choose_block = [](int max_ch) -> int {
         if (max_ch <= 32) return 32;
         if (max_ch <= 64) return 64;
-        return 128;
+        if (max_ch <= 128) return 128;
+        return 256;
     };
 
     if (precision == 0 /* FP64 */) {
@@ -2969,19 +3017,21 @@ int compute_tmatrix_gpu(
             d_energies, d_v0_re, d_v0_im, mt.ef_tr_ry, d_vre_f, d_vim_f,
             d_ldre, d_ldim, d_pmre, d_pmim, d_wf_pre, d_wf_pim, d_wf_qre, d_wf_qim);
     } else {
-        /* Mixed (TF32) / Tensor-FP16: split FP32 (l <= cutoff) and promoted FP64 (l > cutoff)
+        /* Mixed (TF32) / Tensor-FP16: split FP32 (l < cutoff) and promoted FP64 (l >= cutoff)
          * into two divergence-free kernel launches! */
-        launch_rk4_coop<float, float>(
-            rel_mode_i, n_entries, choose_block(max_ch_low), stream,
-            n_e, n_p, nr, 0, l_promote_thresh,
-            d_entry_lcap, d_entry_toff, d_entry_wf_base, d_twf,
-            d_proto_z, d_proto_imt, d_proto_ieval, d_proto_rmt, d_proto_h, d_proto_r,
-            d_energies, d_v0_re, d_v0_im, mt.ef_tr_ry, d_vre_f, d_vim_f,
-            d_ldre, d_ldim, d_pmre, d_pmim, d_wf_pre, d_wf_pim, d_wf_qre, d_wf_qim);
+        if (l_promote_thresh > 0 && max_ch_low > 0) {
+            launch_rk4_coop<float, float>(
+                rel_mode_i, n_entries, choose_block(max_ch_low), stream,
+                n_e, n_p, nr, 0, l_promote_thresh - 1,
+                d_entry_lcap, d_entry_toff, d_entry_wf_base, d_twf,
+                d_proto_z, d_proto_imt, d_proto_ieval, d_proto_rmt, d_proto_h, d_proto_r,
+                d_energies, d_v0_re, d_v0_im, mt.ef_tr_ry, d_vre_f, d_vim_f,
+                d_ldre, d_ldim, d_pmre, d_pmim, d_wf_pre, d_wf_pim, d_wf_qre, d_wf_qim);
+        }
         if (promoted_l_count > 0) {
             launch_rk4_coop<double, double>(
                 rel_mode_i, n_entries, choose_block(max_ch_high), stream,
-                n_e, n_p, nr, l_promote_thresh + 1, 64,
+                n_e, n_p, nr, l_promote_thresh, 64,
                 d_entry_lcap, d_entry_toff, d_entry_wf_base, d_twf,
                 d_proto_z, d_proto_imt, d_proto_ieval, d_proto_rmt, d_proto_h, d_proto_r,
                 d_energies, d_v0_re, d_v0_im, mt.ef_tr_ry, d_vre_d, d_vim_d,
@@ -3014,7 +3064,11 @@ int compute_tmatrix_gpu(
         cudaMemcpyAsync(h_wf_qim, d_wf_qim, wf_elems * sizeof(double), cudaMemcpyDeviceToHost, stream);
     }
 
-    cudaStreamSynchronize(stream);
+    const cudaError_t sync_err = cudaStreamSynchronize(stream);
+    const cudaError_t last_err = cudaGetLastError();
+    if (sync_err != cudaSuccess || last_err != cudaSuccess) {
+        return 93;
+    }
 
     /* 3. OpenMP-parallel Host FP64 Bessel matching & wavefunction normalization (stack arrays!) */
     const cd i_unit(0.0, 1.0);
@@ -3154,7 +3208,11 @@ int compute_tmatrix_gpu(
     out_sol.max_l_global = global_l;
 
     cudaEventRecord(ctx.ev_stop, stream);
-    cudaEventSynchronize(ctx.ev_stop);
+    const cudaError_t ev_sync_err = cudaEventSynchronize(ctx.ev_stop);
+    const cudaError_t ev_last_err = cudaGetLastError();
+    if (ev_sync_err != cudaSuccess || ev_last_err != cudaSuccess) {
+        return 93;
+    }
     float elapsed_ms = 0.0f;
     cudaEventElapsedTime(&elapsed_ms, ctx.ev_start, ctx.ev_stop);
 

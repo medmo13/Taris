@@ -1,0 +1,88 @@
+{
+  "bundle_title": "Taris v0.1.6 Reference Calculations (PED, XAS/TPP-2M, BO Empty Spheres)",
+  "zip_path": "/home/mohammed/Desktop/REAL-WORK/MsSpec_SE_fast/Taris/benchmarks/taris_nomad_showcase.zip",
+  "zip_bytes": 1866429,
+  "schema_file": "taris.schema.archive.yaml",
+  "n_entries": 4,
+  "entries": [
+    {
+      "name": "cu001_2p_ped",
+      "formula": "Cu34",
+      "spectroscopy": "PED",
+      "level": "2p",
+      "n_energies": 23,
+      "n_atoms": 34,
+      "n_empty_spheres": 0,
+      "n_features": 55,
+      "h5_bytes": 616628,
+      "archive_json_bytes": 1515287,
+      "extxyz_bytes": 2284
+    },
+    {
+      "name": "cu111_1s_xas",
+      "formula": "Cu55",
+      "spectroscopy": "XAS",
+      "level": "1s",
+      "n_energies": 20,
+      "n_atoms": 55,
+      "n_empty_spheres": 0,
+      "n_features": 55,
+      "h5_bytes": 350853,
+      "archive_json_bytes": 746933,
+      "extxyz_bytes": 3607
+    },
+    {
+      "name": "si_diamond_2p_bo_es",
+      "formula": "Si29X10",
+      "spectroscopy": "PED",
+      "level": "2p",
+      "n_energies": 18,
+      "n_atoms": 39,
+      "n_empty_spheres": 10,
+      "n_features": 55,
+      "h5_bytes": 353599,
+      "archive_json_bytes": 617825,
+      "extxyz_bytes": 2885
+    },
+    {
+      "name": "gaas_zb_3d_bo_es",
+      "formula": "As16Ga13X10",
+      "spectroscopy": "PED",
+      "level": "3d",
+      "n_energies": 17,
+      "n_atoms": 39,
+      "n_empty_spheres": 10,
+      "n_features": 55,
+      "h5_bytes": 353841,
+      "archive_json_bytes": 613484,
+      "extxyz_bytes": 2885
+    }
+  ],
+  "files": [
+    "taris.schema.archive.yaml",
+    "cu001_2p_ped.archive.json",
+    "cu001_2p_ped.h5",
+    "cu001_2p_ped.extxyz",
+    "cu111_1s_xas.archive.json",
+    "cu111_1s_xas.h5",
+    "cu111_1s_xas.extxyz",
+    "si_diamond_2p_bo_es.archive.json",
+    "si_diamond_2p_bo_es.h5",
+    "si_diamond_2p_bo_es.extxyz",
+    "gaas_zb_3d_bo_es.archive.json",
+    "gaas_zb_3d_bo_es.h5",
+    "gaas_zb_3d_bo_es.extxyz",
+    "README_NOMAD.md"
+  ],
+  "taris_version": "0.1.6",
+  "bo_losses": {
+    "si_diamond_2p_bo_es": {
+      "baseline_ev": 2.191963267288285,
+      "best_ev": 1.1426167135215866
+    },
+    "gaas_zb_3d_bo_es": {
+      "baseline_ev": 2.1702891846217076,
+      "best_ev": 1.026141440874495
+    }
+  }
+}

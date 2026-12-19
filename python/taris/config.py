@@ -172,12 +172,12 @@ class TarisConfig:
         """Reconstruct a `TarisConfig` from a dictionary (e.g., JSON/HDF5 provenance)."""
         return cls(
             spectroscopy=str(data.get("spectroscopy", "PED")),
-            core_hole=CoreHole(**data["core_hole"]) if "core_hole" in data else CoreHole(),
-            potential=PotentialConfig(**data["potential"]) if "potential" in data else PotentialConfig(),
-            optical=OpticalConfig(**data["optical"]) if "optical" in data else OpticalConfig(),
-            continuum=ContinuumConfig(**data["continuum"]) if "continuum" in data else ContinuumConfig(),
-            execution=ExecutionConfig(**data["execution"]) if "execution" in data else ExecutionConfig(),
-            cache=CacheConfig(**data["cache"]) if "cache" in data else CacheConfig(),
+            core_hole=CoreHole(**data["core_hole"]) if data.get("core_hole") is not None else CoreHole(),
+            potential=PotentialConfig(**data["potential"]) if data.get("potential") is not None else PotentialConfig(),
+            optical=OpticalConfig(**data["optical"]) if data.get("optical") is not None else OpticalConfig(),
+            continuum=ContinuumConfig(**data["continuum"]) if data.get("continuum") is not None else ContinuumConfig(),
+            execution=ExecutionConfig(**data["execution"]) if data.get("execution") is not None else ExecutionConfig(),
+            cache=CacheConfig(**data["cache"]) if data.get("cache") is not None else CacheConfig(),
             schema_version=str(data.get("schema_version", "taris.config/v0.1.4")),
         )
 
@@ -191,10 +191,12 @@ class TarisConfig:
             if s.lstrip().startswith("{"):
                 text = s
             else:
-                try:
-                    p = pathlib.Path(s)
-                    text = p.read_text(encoding="utf-8") if p.is_file() else s
-                except OSError:
+                p = pathlib.Path(s)
+                if p.is_file():
+                    text = p.read_text(encoding="utf-8")
+                elif s.lower().endswith(".json") or "/" in s or "\\" in s:
+                    raise FileNotFoundError(f"TarisConfig JSON file not found: {s}")
+                else:
                     text = s
         return cls.from_dict(json.loads(text))
 

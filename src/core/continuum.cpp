@@ -1273,11 +1273,15 @@ PrototypeEnergyScattering solve_prototype_continuum_impl(
         : choose_energy_lmax(proto, k_eff.real(), opt);
 
     const cd z_mt = k_eff * proto.r_mt_bohr;
-    double jr[65], ji[65], yr[65], yi[65];
-    double djr[65], dji[65], dyr[65], dyi[65];
-    detail::complex_bessel_jy_impl(
-        z_mt.real(), z_mt.imag(), l_cap,
-        jr, ji, yr, yi, djr, dji, dyr, dyi);
+    double jr[65] = {}, ji[65] = {}, yr[65] = {}, yi[65] = {};
+    double djr[65] = {}, dji[65] = {}, dyr[65] = {}, dyi[65] = {};
+    if (detail::complex_bessel_jy_impl(
+            z_mt.real(), z_mt.imag(), l_cap,
+            jr, ji, yr, yi, djr, dji, dyr, dyi) != 0) {
+        PrototypeEnergyScattering fail{};
+        fail.lmax_used = -1;
+        return fail;
+    }
 
     const bool store_wf = proto.is_absorber;
 
@@ -1683,6 +1687,12 @@ TMatrixSolution compute_tmatrix_ex(
         if (out_err) *out_err = 1;
         return sol;
     }
+    for (double e : energies_ry) {
+        if (!std::isfinite(e)) {
+            if (out_err) *out_err = 1;
+            return sol;
+        }
+    }
 
     bool use_gpu = false;
     if (backend == 1 /* Gpu */) {
@@ -1787,6 +1797,10 @@ TMatrixSolution compute_tmatrix_ex(
         for (int ip = 0; ip < sol.n_prototypes; ++ip) {
             const auto& res = sol.table[static_cast<size_t>(ie) * static_cast<size_t>(sol.n_prototypes) +
                                         static_cast<size_t>(ip)];
+            if (res.lmax_used < 0) {
+                if (out_err) *out_err = 4;
+                return {};
+            }
             global_l = std::max(global_l, res.lmax_used);
             if (ip == 0) {
                 sol.k_eff_per_energy[static_cast<size_t>(ie)] = res.k_eff;
@@ -1889,8 +1903,24 @@ int solve_custom_potential_continuum(
     double* out_delta_minus_re,
     double* out_delta_minus_im,
     cd* out_e1) {
-    if (nr < 8 || !r_bohr || !v_re_ry || r_bohr[0] <= 0.0 ||
-        r_mt_bohr <= r_bohr[0] || lmax < 0 || lmax > 64) {
+    if (nr < 8 || !r_bohr || !v_re_ry ||
+        !std::isfinite(r_bohr[0]) || r_bohr[0] <= 0.0 ||
+        !std::isfinite(r_mt_bohr) || r_mt_bohr <= r_bohr[0] ||
+        !std::isfinite(e_tot_ry_val) || !std::isfinite(v0_re_ry_val) ||
+        !std::isfinite(v0_im_mag_ry_val) ||
+        lmax < 0 || lmax > 64) {
+        return 1;
+    }
+    for (size_t i = 0; i < nr; ++i) {
+        if (!std::isfinite(r_bohr[i]) || !std::isfinite(v_re_ry[i]) ||
+            (v_im_mag_ry && !std::isfinite(v_im_mag_ry[i]))) {
+            return 1;
+        }
+        if (i > 0 && r_bohr[i] <= r_bohr[i - 1]) {
+            return 1;
+        }
+    }
+    if (r_mt_bohr > r_bohr[nr - 1] * (1.0 + 1e-12)) {
         return 1;
     }
 

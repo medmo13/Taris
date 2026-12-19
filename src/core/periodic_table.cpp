@@ -165,8 +165,12 @@ std::vector<OrbitalSpec> build_configuration(
         if (out_err) *out_err = 1;
         return out;
     }
-    if (core_hole_fraction < -1e-12 || core_hole_fraction > 1.0 + 1e-12) {
+    if (!std::isfinite(core_hole_fraction) || core_hole_fraction < -1e-12 || core_hole_fraction > 1.0 + 1e-12) {
         if (out_err) *out_err = 6;
+        return out;
+    }
+    if (!std::isfinite(ionicity)) {
+        if (out_err) *out_err = 4;
         return out;
     }
     const double frac = std::clamp(core_hole_fraction, 0.0, 1.0);

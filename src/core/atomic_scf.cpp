@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <list>
 #include <map>
 #include <memory>
@@ -609,6 +610,10 @@ AtomSolution solve_atomic_scf(
     int* out_err,
     double core_hole_fraction) {
     AtomSolution sol{};
+    if (!std::isfinite(alpha_xalpha) || !std::isfinite(ionicity) || !std::isfinite(core_hole_fraction)) {
+        if (out_err) *out_err = 5;
+        return sol;
+    }
     if (z == 0) {
         if (core_hole && *core_hole) {
             if (out_err) *out_err = 2;
@@ -852,6 +857,9 @@ AtomSolution solve_atomic_scf(
 
         /* Restart safely from best potential if a trial extrapolation overshot */
         if (!all_finite || (iter > 4 && best_dv < 1.0 && dv_max > 10.0 * best_dv)) {
+            if (!all_finite) {
+                dv_max = std::numeric_limits<double>::quiet_NaN();
+            }
             v_ha = v_ha_best;
             x_hist.clear();
             f_hist.clear();

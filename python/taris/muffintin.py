@@ -134,6 +134,24 @@ class Cluster:
             raise ValueError("Duplicate or overlapping atomic positions detected.")
         if not (0 <= self.absorber_index < n):
             raise ValueError(f"absorber_index={self.absorber_index} out of bounds for n={n}")
+        for attr in (
+            "ionicity",
+            "charge_relaxation",
+            "core_hole_labels",
+            "r_mt_angstrom",
+            "core_hole_fraction",
+            "overlap_override",
+        ):
+            val = getattr(self, attr)
+            if val is None:
+                continue
+            if attr == "core_hole_labels":
+                if len(val) != n:
+                    raise ValueError(f"Expected {attr} length {n}, got {len(val)}")
+            else:
+                arr = np.asarray(val)
+                if arr.shape != (n,):
+                    raise ValueError(f"Expected {attr} shape ({n},), got {arr.shape}")
 
     @property
     def n_atoms(self) -> int:
@@ -180,11 +198,17 @@ class Cluster:
         ion = np.ascontiguousarray(arrays["taris_ionicity"], dtype=np.float64) if "taris_ionicity" in arrays else None
         rmt = np.ascontiguousarray(arrays["taris_r_mt_angstrom"], dtype=np.float64) if "taris_r_mt_angstrom" in arrays else None
         ov = np.ascontiguousarray(arrays["taris_overlap_override"], dtype=np.float64) if "taris_overlap_override" in arrays else None
-        chf = (
-            np.ascontiguousarray(arrays["taris_core_hole_fraction"], dtype=np.float64)
-            if "taris_core_hole_fraction" in arrays
-            else (np.full(n, frac_val, dtype=np.float64) if frac_val != 1.0 else None)
-        )
+        if core_hole_fraction is not None:
+            chf = (
+                np.array(arrays["taris_core_hole_fraction"], dtype=np.float64, copy=True)
+                if "taris_core_hole_fraction" in arrays
+                else np.ones(n, dtype=np.float64)
+            )
+            chf[abs_idx] = frac_val
+        elif "taris_core_hole_fraction" in arrays:
+            chf = np.ascontiguousarray(arrays["taris_core_hole_fraction"], dtype=np.float64)
+        else:
+            chf = None
         return cls(
             symbols=symbols,
             positions_angstrom=pos,
@@ -209,7 +233,46 @@ class Cluster:
     ) -> "Cluster":
         """Coerce `Cluster`, `ase.Atoms`, or `pymatgen.Structure`/`Molecule` into a `Cluster`."""
         if isinstance(structure, cls):
-            return structure
+            if (
+                absorber_index is None
+                and core_hole_label is None
+                and charge_relaxation is None
+                and core_hole_fraction is None
+            ):
+                return structure
+            abs_idx = structure.absorber_index if absorber_index is None else int(absorber_index)
+            holes = list(structure.core_hole_labels) if structure.core_hole_labels is not None else None
+            if core_hole_label is not None:
+                if holes is None:
+                    holes = [None] * structure.n_atoms
+                holes[abs_idx] = core_hole_label
+            crelax = structure.charge_relaxation
+            if charge_relaxation is not None:
+                crelax = (
+                    np.array(crelax, dtype=np.int32, copy=True)
+                    if crelax is not None
+                    else np.ones(structure.n_atoms, dtype=np.int32)
+                )
+                crelax[abs_idx] = 1 if charge_relaxation else 0
+            chf = structure.core_hole_fraction
+            if core_hole_fraction is not None:
+                chf = (
+                    np.array(chf, dtype=np.float64, copy=True)
+                    if chf is not None
+                    else np.ones(structure.n_atoms, dtype=np.float64)
+                )
+                chf[abs_idx] = float(core_hole_fraction)
+            return cls(
+                symbols=list(structure.symbols),
+                positions_angstrom=np.array(structure.positions_angstrom, dtype=np.float64, copy=True),
+                absorber_index=abs_idx,
+                ionicity=structure.ionicity,
+                charge_relaxation=crelax,
+                core_hole_labels=holes,
+                r_mt_angstrom=structure.r_mt_angstrom,
+                core_hole_fraction=chf,
+                overlap_override=structure.overlap_override,
+            )
         if hasattr(structure, "get_chemical_symbols") and hasattr(structure, "get_positions"):
             return cls.from_ase(
                 structure,
@@ -666,80 +729,84 @@ def build_muffintin(
     if err.value != 0 or not handle:
         raise RuntimeError(f"taris_build_muffintin_v2 failed with code {err.value}")
 
-    n_atoms_out = int(lib.taris_mt_n_atoms(ctypes.c_void_p(handle)))
-    n_proto = int(lib.taris_mt_n_prototypes(ctypes.c_void_p(handle)))
-    bulk_fns = _get_mt_bulk_fns(lib)
-    if bulk_fns is not None:
-        total_fn, unpack_fn = bulk_fns
-        c_dbl_p = ctypes.POINTER(ctypes.c_double)
-        c_int_p = ctypes.POINTER(ctypes.c_int)
-        c_i64_p = ctypes.POINTER(ctypes.c_int64)
-        c_sz_p = ctypes.POINTER(ctypes.c_size_t)
-        total_nr = int(total_fn(ctypes.c_void_p(handle)))
-        a2p = np.empty(n_atoms_out, dtype=np.int64)
-        proto_z = np.empty(n_proto, dtype=np.int32)
-        proto_r_mt = np.empty(n_proto, dtype=np.float64)
-        proto_r_ws = np.empty(n_proto, dtype=np.float64)
-        proto_offsets = np.empty(n_proto + 1, dtype=_SIZE_T_DTYPE)
-        r_all = np.empty(total_nr, dtype=np.float64)
-        rho_all = np.empty(total_nr, dtype=np.float64)
-        v_all = np.empty(total_nr, dtype=np.float64)
-        rc = unpack_fn(
-            ctypes.c_void_p(handle),
-            a2p.ctypes.data_as(c_i64_p),
-            proto_z.ctypes.data_as(c_int_p),
-            proto_r_mt.ctypes.data_as(c_dbl_p),
-            proto_r_ws.ctypes.data_as(c_dbl_p),
-            c_sz_p(),
-            proto_offsets.ctypes.data_as(c_sz_p),
-            r_all.ctypes.data_as(c_dbl_p) if total_nr > 0 else c_dbl_p(),
-            rho_all.ctypes.data_as(c_dbl_p) if total_nr > 0 else c_dbl_p(),
-            v_all.ctypes.data_as(c_dbl_p) if total_nr > 0 else c_dbl_p(),
-        )
-        if rc != 0:
-            raise RuntimeError(f"taris_mt_unpack_bulk failed with code {rc}")
-        res = MuffinTinResult(
-            n_atoms=n_atoms_out,
-            n_prototypes=n_proto,
-            atom_to_proto=a2p,
-            v_cons_ry=float(lib.taris_mt_v_cons_ry(ctypes.c_void_p(handle))),
-            rho_int=float(lib.taris_mt_rho_int(ctypes.c_void_p(handle))),
-            rs_int=float(lib.taris_mt_rs_int(ctypes.c_void_p(handle))),
-            ef_tr_ry=float(lib.taris_mt_ef_tr_ry(ctypes.c_void_p(handle))),
-            xc_mode=xc_enum,
-            prototypes=[],
-            _handle=int(handle),
-            telemetry=tel.to_dict(),
-        )
-        sym_cache: dict[int, str] = {}
-        z_list = proto_z.tolist()
-        rmt_list = proto_r_mt.tolist()
-        rws_list = proto_r_ws.tolist()
-        off_list = proto_offsets.tolist()
-        protos: list[PrototypePotential] = []
-        for p in range(n_proto):
-            z_val = z_list[p]
-            sym = sym_cache.get(z_val)
-            if sym is None:
-                sym = atomic_symbol_from_z(z_val)
-                sym_cache[z_val] = sym
-            s0 = off_list[p]
-            s1 = off_list[p + 1]
-            protos.append(
-                PrototypePotential(
-                    proto_index=p,
-                    z=z_val,
-                    symbol=sym,
-                    r_mt_bohr=rmt_list[p],
-                    r_ws_bohr=rws_list[p],
-                    r_bohr=r_all[s0:s1],
-                    rho_rad=rho_all[s0:s1],
-                    v_coul_ry=v_all[s0:s1],
-                    _parent=res,
-                )
+    try:
+        n_atoms_out = int(lib.taris_mt_n_atoms(ctypes.c_void_p(handle)))
+        n_proto = int(lib.taris_mt_n_prototypes(ctypes.c_void_p(handle)))
+        bulk_fns = _get_mt_bulk_fns(lib)
+        if bulk_fns is not None:
+            total_fn, unpack_fn = bulk_fns
+            c_dbl_p = ctypes.POINTER(ctypes.c_double)
+            c_int_p = ctypes.POINTER(ctypes.c_int)
+            c_i64_p = ctypes.POINTER(ctypes.c_int64)
+            c_sz_p = ctypes.POINTER(ctypes.c_size_t)
+            total_nr = int(total_fn(ctypes.c_void_p(handle)))
+            a2p = np.empty(n_atoms_out, dtype=np.int64)
+            proto_z = np.empty(n_proto, dtype=np.int32)
+            proto_r_mt = np.empty(n_proto, dtype=np.float64)
+            proto_r_ws = np.empty(n_proto, dtype=np.float64)
+            proto_offsets = np.empty(n_proto + 1, dtype=_SIZE_T_DTYPE)
+            r_all = np.empty(total_nr, dtype=np.float64)
+            rho_all = np.empty(total_nr, dtype=np.float64)
+            v_all = np.empty(total_nr, dtype=np.float64)
+            rc = unpack_fn(
+                ctypes.c_void_p(handle),
+                a2p.ctypes.data_as(c_i64_p),
+                proto_z.ctypes.data_as(c_int_p),
+                proto_r_mt.ctypes.data_as(c_dbl_p),
+                proto_r_ws.ctypes.data_as(c_dbl_p),
+                c_sz_p(),
+                proto_offsets.ctypes.data_as(c_sz_p),
+                r_all.ctypes.data_as(c_dbl_p) if total_nr > 0 else c_dbl_p(),
+                rho_all.ctypes.data_as(c_dbl_p) if total_nr > 0 else c_dbl_p(),
+                v_all.ctypes.data_as(c_dbl_p) if total_nr > 0 else c_dbl_p(),
             )
-        res.prototypes = protos
-        return res
+            if rc != 0:
+                raise RuntimeError(f"taris_mt_unpack_bulk failed with code {rc}")
+            res = MuffinTinResult(
+                n_atoms=n_atoms_out,
+                n_prototypes=n_proto,
+                atom_to_proto=a2p,
+                v_cons_ry=float(lib.taris_mt_v_cons_ry(ctypes.c_void_p(handle))),
+                rho_int=float(lib.taris_mt_rho_int(ctypes.c_void_p(handle))),
+                rs_int=float(lib.taris_mt_rs_int(ctypes.c_void_p(handle))),
+                ef_tr_ry=float(lib.taris_mt_ef_tr_ry(ctypes.c_void_p(handle))),
+                xc_mode=xc_enum,
+                prototypes=[],
+                _handle=int(handle),
+                telemetry=tel.to_dict(),
+            )
+            sym_cache: dict[int, str] = {}
+            z_list = proto_z.tolist()
+            rmt_list = proto_r_mt.tolist()
+            rws_list = proto_r_ws.tolist()
+            off_list = proto_offsets.tolist()
+            protos: list[PrototypePotential] = []
+            for p in range(n_proto):
+                z_val = z_list[p]
+                sym = sym_cache.get(z_val)
+                if sym is None:
+                    sym = atomic_symbol_from_z(z_val)
+                    sym_cache[z_val] = sym
+                s0 = off_list[p]
+                s1 = off_list[p + 1]
+                protos.append(
+                    PrototypePotential(
+                        proto_index=p,
+                        z=z_val,
+                        symbol=sym,
+                        r_mt_bohr=rmt_list[p],
+                        r_ws_bohr=rws_list[p],
+                        r_bohr=r_all[s0:s1],
+                        rho_rad=rho_all[s0:s1],
+                        v_coul_ry=v_all[s0:s1],
+                        _parent=res,
+                    )
+                )
+            res.prototypes = protos
+            return res
+    except Exception:
+        lib.taris_free_muffintin(ctypes.c_void_p(handle))
+        raise
 
     a2p = np.array(
         [int(lib.taris_mt_atom_to_proto(ctypes.c_void_p(handle), i)) for i in range(n)],

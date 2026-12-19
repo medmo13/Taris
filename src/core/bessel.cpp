@@ -47,30 +47,11 @@ int spherical_bessel_jy_impl(
     if (lmax == 0) {
         out_j[0] = j0_exact;
     } else if (x > static_cast<double>(lmax) + 8.0) {
-        /* Safe upward region for well above turning point, normalized anyway via downward */
-        const int extra = 32;
-        const int m_start = lmax + extra;
-        double f_next = 0.0;
-        double f_curr = 1e-30;
-        double tmp[65] = {};
-        for (int l = m_start; l >= 1; --l) {
-            double f_prev = static_cast<double>(2 * l + 1) * inv_x * f_curr - f_next;
-            if (std::abs(f_prev) > 1e150) {
-                f_prev *= 1e-150;
-                f_curr *= 1e-150;
-                for (int k = l; k <= lmax; ++k) {
-                    tmp[k] *= 1e-150;
-                }
-            }
-            if (l - 1 <= lmax) {
-                tmp[l - 1] = f_prev;
-            }
-            f_next = f_curr;
-            f_curr = f_prev;
-        }
-        const double scale = j0_exact / tmp[0];
-        for (int l = 0; l <= lmax; ++l) {
-            out_j[l] = tmp[l] * scale;
+        /* Upward recurrence is stable and exact whenever l <= lmax < x */
+        out_j[0] = j0_exact;
+        out_j[1] = (j0_exact - cos_x) * inv_x;
+        for (int l = 1; l < lmax; ++l) {
+            out_j[l + 1] = static_cast<double>(2 * l + 1) * inv_x * out_j[l] - out_j[l - 1];
         }
     } else {
         /* Extra head-room when x <= lmax + 8 */
@@ -175,9 +156,27 @@ int complex_bessel_jy_impl(
         dj[0] = -j1_exact;
         const std::complex<double> y1_val = (y[0] - sin_z) * inv_z;
         dy[0] = -y1_val;
+    } else if (az > static_cast<double>(lmax) + 8.0 && std::abs(z_im) < 1.0) {
+        /* Upward recurrence is stable and avoids Miller overflow/int-cast UB for large Re(z) */
+        j[0] = j0_exact;
+        j[1] = j1_exact;
+        for (int l = 1; l < lmax; ++l) {
+            j[l + 1] = static_cast<double>(2 * l + 1) * inv_z * j[l] - j[l - 1];
+        }
+
+        dj[0] = -j[1];
+        dy[0] = -y[1];
+        for (int l = 1; l <= lmax; ++l) {
+            const std::complex<double> lp1_z = static_cast<double>(l + 1) * inv_z;
+            dj[l] = j[l - 1] - lp1_z * j[l];
+            dy[l] = y[l - 1] - lp1_z * y[l];
+        }
     } else {
-        const int extra = 64 + static_cast<int>(0.8 * az);
-        const int m_start = lmax + extra;
+        if (az > 1e6) {
+            return 1;
+        }
+        const int az_ceil = static_cast<int>(std::ceil(az));
+        const int m_start = std::max(lmax, az_ceil) + 64 + static_cast<int>(0.2 * az);
         std::complex<double> f_next(0.0, 0.0);
         std::complex<double> f_curr(1e-200, 0.0);
         std::complex<double> tmp[65] = {};

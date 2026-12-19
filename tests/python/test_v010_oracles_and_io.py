@@ -13,8 +13,8 @@ import taris
 
 class TestOraclesAndIO(unittest.TestCase):
     def test_version_and_constants(self) -> None:
-        self.assertEqual(taris.__version__, "0.1.5")
-        self.assertEqual(taris.version(), "0.1.5")
+        self.assertEqual(taris.__version__, "0.1.6")
+        self.assertEqual(taris.version(), "0.1.6")
         self.assertAlmostEqual(taris.RY_TO_EV * taris.EV_TO_RY, 1.0, places=14)
 
     def test_bessel_wronskian_and_square_well_parity(self) -> None:

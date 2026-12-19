@@ -176,11 +176,12 @@ def write_cluster_clu(
     pr = proto.tolist()
     sym_list = [s.strip()[:2] for s in symbols] if symbols is not None else ["X"] * n
     z_list = np.asarray(atomic_numbers, dtype=np.int64).tolist() if atomic_numbers is not None else [0] * n
-    # Cols: 1..5 idx, 6..11 spaces (total 11 chars), 12..13 sym, 14..18 spaces (5), 19..20 Z (I2), 21..50 XYZ (3F10.4), 51..55 proto (I5)
-    fmt = "%5d      %2s     %2d%10.4f%10.4f%10.4f%5d"
+    # Cols: 1..5 idx, 6..11 spaces, 12..13 sym, 14..18 spaces (5) + %2d Z for Z<100 or 4 spaces + %3d for Z>=100 so cols 21..50 stay aligned
+    fmt_z2 = "%5d      %2s     %2d%10.4f%10.4f%10.4f%5d"
+    fmt_z3 = "%5d      %2s    %3d%10.4f%10.4f%10.4f%5d"
     lines = [f"{int(ipha):31d}"]
     lines.extend(
-        fmt % (i, sym, z_val, x, y, z, p)
+        (fmt_z3 if int(z_val) >= 100 else fmt_z2) % (i, sym, z_val, x, y, z, p)
         for i, sym, z_val, x, y, z, p in zip(range(1, n + 1), sym_list, z_list, px, py, pz, pr)
     )
     lines.append("")

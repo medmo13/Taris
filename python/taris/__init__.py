@@ -70,7 +70,7 @@ from .optimize import EmptySphereOptResult, evaluate_muffin_tin_loss, optimize_e
 from .calculator import Calculator, TarisResult
 from . import io, optimize, surface, viz
 
-__version__ = "0.1.5"
+__version__ = "0.1.6"
 
 __all__ = [
     "__version__",

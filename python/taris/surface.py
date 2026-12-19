@@ -252,12 +252,18 @@ def carve_surface_cluster(
 
     cell = np.asarray(slab.get_cell(), dtype=np.float64)
     pbc = np.asarray(slab.get_pbc(), dtype=bool)
+    active_axes = [ax for ax in range(3) if pbc[ax] and np.linalg.norm(cell[ax]) > 1e-6]
+    rec_lens = {}
+    if active_axes:
+        sub_cell = cell[active_axes]
+        pinv_t = np.linalg.pinv(sub_cell.T)
+        for col_i, ax in enumerate(active_axes):
+            rec_lens[ax] = float(np.linalg.norm(pinv_t[col_i]))
     ranges = []
     for ax in range(3):
-        if pbc[ax] and np.linalg.norm(cell[ax]) > 1e-6:
-            # Find conservative integer tile range from cell reciprocal projection
-            rec_len = np.linalg.norm(np.linalg.pinv(cell.T)[ax]) if np.linalg.matrix_rank(cell) == 3 else (1.0 / np.linalg.norm(cell[ax]))
-            k_rep = int(np.ceil((R + (depth or R)) * rec_len)) + 1
+        if ax in rec_lens:
+            # Find conservative integer tile range from active periodic sub-basis reciprocal projection
+            k_rep = int(np.ceil((R + (depth or R)) * rec_lens[ax])) + 1
             ranges.append(range(-k_rep, k_rep + 1))
         else:
             ranges.append(range(0, 1))
@@ -267,12 +273,13 @@ def carve_surface_cluster(
     rmt0 = slab.arrays.get("taris_r_mt_angstrom")
     ov0 = slab.arrays.get("taris_overlap_override")
     crelax0 = slab.arrays.get("taris_charge_relaxation")
+    chf0 = slab.arrays.get("taris_core_hole_fraction")
     ads0 = slab.arrays.get("taris_is_adsorbate")
     lay0 = slab.arrays.get("taris_layer")
 
     pts: list[np.ndarray] = []
     out_syms: list[str] = []
-    out_meta: list[tuple[float, int, float | None, float | None, float | None, int | None, int, int]] = []
+    out_meta: list[tuple[float, int, float | None, float | None, float | None, int | None, int, int, float | None]] = []
     seen: set[tuple[int, int, int]] = set()
 
     sh = shape.strip().lower()
@@ -326,6 +333,7 @@ def carve_surface_cluster(
                 None if crelax0 is None else int(crelax0[i]),
                 0 if ads0 is None else int(ads0[i]),
                 0 if lay0 is None else int(lay0[i]),
+                None if chf0 is None else float(chf0[i]),
             ))
 
     if not pts:
@@ -357,6 +365,8 @@ def carve_surface_cluster(
         cr = np.ones(len(order), dtype=np.int32)
         cr[0] = 1 if charge_relaxation else 0
         atoms.arrays["taris_charge_relaxation"] = cr
+    if chf0 is not None:
+        atoms.arrays["taris_core_hole_fraction"] = np.array([out_meta[k][8] for k in order], dtype=np.float64)
     if ads0 is not None:
         atoms.arrays["taris_is_adsorbate"] = np.array([out_meta[k][6] for k in order], dtype=np.int32)
     if lay0 is not None:
@@ -381,6 +391,8 @@ def _pick_target_site(atoms, target: str | int | Sequence[float], *, shell: int 
         t = np.asarray(target, dtype=np.float64)
         mask = np.ones(n, dtype=bool) if symbol is None else (syms == symbol)
         cand = np.where(mask)[0]
+        if cand.size == 0:
+            raise ValueError(f"No site matches symbol={symbol!r}.")
         return int(cand[int(np.argmin(np.sum((pos[cand] - t[None, :]) ** 2, axis=1)))])
 
     key = str(target).strip().lower()
@@ -390,6 +402,8 @@ def _pick_target_site(atoms, target: str | int | Sequence[float], *, shell: int 
         if symbol is not None:
             mask &= (syms == symbol)
         cand = np.where(mask)[0]
+        if cand.size == 0:
+            raise ValueError(f"No neighbor site matches symbol={symbol!r}.")
         # Group into shells separated by > 0.25 A
         order = cand[np.argsort(d[cand])]
         shells: list[list[int]] = []
@@ -450,10 +464,13 @@ def add_interstitial(
     abs_idx = int(atoms.info.get("taris_absorber_index", 0))
     if position is None:
         # Automatic void near absorber: centroid of 3 nearest neighbors in a non-collinear pocket
-        d = np.linalg.norm(pos - pos[abs_idx], axis=1)
-        order = np.argsort(d)
-        nbrs = pos[order[1:min(4, len(order))]]
-        coord = np.mean(np.vstack([pos[abs_idx], nbrs]), axis=0)
+        if len(pos) < 2:
+            coord = pos[abs_idx] + np.array([1.5, 0.0, 0.0], dtype=np.float64)
+        else:
+            d = np.linalg.norm(pos - pos[abs_idx], axis=1)
+            order = np.argsort(d)
+            nbrs = pos[order[1:min(4, len(order))]]
+            coord = np.mean(np.vstack([pos[abs_idx], nbrs]), axis=0)
     else:
         coord = np.asarray(position, dtype=np.float64)
     saved_arrays = {k: v.copy() for k, v in atoms.arrays.items() if k not in ("numbers", "positions")}
@@ -596,8 +613,9 @@ def place_adsorbate(
 
     ads = _build_adsorbate_atoms(adsorbate)
     ads_pos = np.asarray(ads.get_positions(), dtype=np.float64)
-    # Orient lowest atom at origin and molecular axis along +z if multi-atom
-    ads_pos = ads_pos - ads_pos[int(np.argmin(ads_pos[:, 2]))]
+    # Orient lowest atom (anchor atom) at origin and molecular axis along +z if multi-atom
+    anchor_local_idx = int(np.argmin(ads_pos[:, 2]))
+    ads_pos = ads_pos - ads_pos[anchor_local_idx]
     if abs(tilt_deg) > 1e-9 or abs(azimuth_deg) > 1e-9:
         th = np.deg2rad(tilt_deg)
         ph = np.deg2rad(azimuth_deg)
@@ -633,7 +651,7 @@ def place_adsorbate(
         atoms.arrays["taris_is_adsorbate"] = tag
     atoms.info.update(saved_info)
     if absorber_on_adsorbate:
-        atoms.info["taris_absorber_index"] = start_idx
+        atoms.info["taris_absorber_index"] = start_idx + anchor_local_idx
     return Cluster.from_ase(atoms) if is_cl else atoms
 
 
@@ -731,7 +749,12 @@ def find_void_candidates(
     r_env = float(np.max(np.linalg.norm(pos - center_geom[None, :], axis=1)))
     nn_scale = float(np.median(r_at)) * 2.0
 
-    tri = Delaunay(pos)
+    from scipy.spatial import QhullError
+
+    try:
+        tri = Delaunay(pos)
+    except QhullError:
+        return np.zeros((0, 3), dtype=np.float64), np.zeros(0, dtype=np.float64)
     simplices = pos[tri.simplices]  # (M, 4, 3)
     p0 = simplices[:, 0, :]
     a = simplices[:, 1, :] - p0
@@ -761,8 +784,14 @@ def find_void_candidates(
         if int(np.sum(top_mask)) >= 3:
             xy_top = pos[top_mask, :2]
             z_mean_top = float(np.mean(pos[top_mask, 2]))
-            tri2 = Delaunay(xy_top)
-            s2 = xy_top[tri2.simplices]
+            try:
+                tri2 = Delaunay(xy_top)
+            except QhullError:
+                tri2 = None
+            if tri2 is None:
+                s2 = np.zeros((0, 3, 2), dtype=np.float64)
+            else:
+                s2 = xy_top[tri2.simplices]
             t0 = s2[:, 0, :]
             ea = s2[:, 1, :] - t0
             eb = s2[:, 2, :] - t0
@@ -866,7 +895,12 @@ def add_empty_spheres(
         atoms_in = atoms_or_cluster.copy()
         syms0 = atoms_in.get_chemical_symbols()
         keep = [i for i, s in enumerate(syms0) if atomic_z_from_symbol(s) > 0]
+        abs_old = int(atoms_in.info.get("taris_absorber_index", 0))
+        if abs_old not in keep:
+            raise ValueError("Absorber atom cannot be an empty sphere.")
+        abs_remapped = keep.index(abs_old)
         atoms_real = atoms_in[keep]
+        atoms_real.info["taris_absorber_index"] = abs_remapped
         cl_in = Cluster.from_ase(atoms_real)
         base_syms = cl_in.symbols
         base_pos = cl_in.positions_angstrom
@@ -887,11 +921,14 @@ def add_empty_spheres(
         )
     else:
         c_pts, c_rad = candidates
-        # Recompute exact clearance if at_overlap differs from 0.0
+        # Recompute exact clearance and re-sort descending if at_overlap differs from 0.0
         if abs(at_overlap) > 1e-12 and c_pts.size > 0:
             r_at = _real_atom_nn_radii_angstrom(base_syms, base_pos, at_overlap=at_overlap)
             d_mat = np.linalg.norm(c_pts[:, None, :] - base_pos[None, :, :], axis=2)
             c_rad = np.min(d_mat - r_at[None, :], axis=1)
+            order_c = np.argsort(c_rad)[::-1]
+            c_pts = c_pts[order_c]
+            c_rad = c_rad[order_c]
 
     selected_pts: list[np.ndarray] = []
     selected_rad: list[float] = []

@@ -62,6 +62,57 @@ class TestV004Continuum(unittest.TestCase):
         so_diff_p = abs(entry.t[1] - entry.t_minus[1])
         self.assertGreater(so_diff_p, 1e-3)
 
+    def test_so_delta_minus_unpacked_and_roundtrips(self) -> None:
+        import pathlib
+        import tempfile
+
+        from taris.io import edac as io_edac
+        from taris.io import hdf5 as io_hdf5
+        from taris.io import nomad as io_nomad
+
+        a_w = 3.165
+        d = a_w * np.sqrt(3.0) * 0.5
+        coords = np.array([[0.0, 0.0, 0.0], [d, 0.0, 0.0]])
+        cl = taris.Cluster(symbols=["W", "W"], positions_angstrom=coords, absorber_index=0, core_hole_labels=["4f", None])
+        cfg = taris.TarisConfig.for_ped(level="4f", xc="hl", relativistic="so", backend="cpu", precision="fp64")
+        res = taris.Calculator(config=cfg).calculate(cl, [300.0, 500.0], level="4f")
+
+        ent = res.tmatrix.table[0][0]
+        self.assertIsNotNone(ent.delta_minus)
+        self.assertEqual(ent.delta_minus.shape, (ent.lmax_used + 1,))
+        self.assertEqual(ent.delta_minus[0], 0.0 + 0.0j)
+        so_d_split = float(np.max(np.abs(ent.delta[1:] - ent.delta_minus[1:])))
+        self.assertGreater(so_d_split, 1e-2)
+        alg_res = float(np.max(np.abs(np.exp(1j * ent.delta_minus[1:]) * np.sin(ent.delta_minus[1:]) - ent.t_minus[1:])))
+        self.assertLess(alg_res, 1e-12)
+
+        with tempfile.TemporaryDirectory() as td:
+            td_p = pathlib.Path(td)
+            # EDAC complex phase export must preserve distinct delta+ and delta- channels
+            exported = res.export_edac(td_p / "edac", comp="complex")
+            edac_doc = io_edac.read_phases(exported["proto_0"])
+            self.assertEqual(edac_doc["mode"], "so")
+            ph_arr = edac_doc["data"]
+            self.assertEqual(ph_arr.shape[1], 2)
+            self.assertGreater(float(np.max(np.abs(ph_arr[0, 0, 1:] - ph_arr[0, 1, 1:]))), 1e-2)
+
+            # HDF5 + NOMAD round-trip (when h5py is installed)
+            try:
+                import h5py  # noqa: F401
+            except ImportError:
+                return
+            h5_path = td_p / "w_so.h5"
+            io_hdf5.save_hdf5(res, h5_path)
+            reloaded = io_hdf5.load_hdf5(h5_path)
+            dm_rel = reloaded.tmatrix.table[0][0].delta_minus
+            self.assertLess(float(np.max(np.abs(dm_rel - ent.delta_minus))), 1e-14)
+
+            parsed = io_nomad.TarisNomadParser().parse(h5_path)["data"]["t_matrix"]
+            dm_nomad = np.asarray(parsed["delta_minus_real"][0][0], dtype=np.float64) + 1j * np.asarray(
+                parsed["delta_minus_imag"][0][0], dtype=np.float64
+            )
+            self.assertLess(float(np.max(np.abs(dm_nomad[: ent.lmax_used + 1] - ent.delta_minus))), 1e-14)
+
 
 if __name__ == "__main__":
     unittest.main()

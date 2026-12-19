@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #ifdef _OPENMP
 #include <omp.h>
 #endif
@@ -92,7 +93,8 @@ double adaptive_gauss8_16(Fn&& fn, double a, double b, const HlKernelParams& p, 
         }
         s16 *= half;
 
-        if (std::abs(s16 - s8) <= tol * (1.0 + std::abs(s16)) ||
+        if (!std::isfinite(s16 - s8) || !std::isfinite(s16) ||
+            std::abs(s16 - s8) <= tol * (1.0 + std::abs(s16)) ||
             depth >= 24 || std::abs(half) <= min_sub) {
             return s16;
         }
@@ -310,7 +312,7 @@ double eval_dirac_hara_real(double rs, double e_above_ef_ry) {
     double bracket;
     if (std::abs(eta - 1.0) < 1e-7) {
         const double d = eta - 1.0;
-        bracket = 0.5 - 0.5 * d * (std::log(0.5 * std::max(std::abs(d), 1e-15)) - 0.5);
+        bracket = 0.5 + 0.5 * d * std::log(0.5 * std::max(std::abs(d), 1e-15));
     } else if (eta < 1e-5) {
         bracket = 1.0 - (eta * eta) / 3.0;
     } else {
@@ -491,6 +493,11 @@ void eval_exchange_correlation(
     double alpha_xalpha,
     double* out_re_ry,
     double* out_im_mag_ry) {
+    if (!std::isfinite(rs) || !std::isfinite(e_above_ef_ry) || !std::isfinite(alpha_xalpha)) {
+        if (out_re_ry) *out_re_ry = std::numeric_limits<double>::quiet_NaN();
+        if (out_im_mag_ry) *out_im_mag_ry = std::numeric_limits<double>::quiet_NaN();
+        return;
+    }
     const double rs_safe = std::max(rs, 1e-6);
     double re = 0.0;
     double im = 0.0;

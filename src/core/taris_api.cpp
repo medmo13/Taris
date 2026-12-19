@@ -351,6 +351,13 @@ taris_mt_t* taris_build_muffintin_v2(
         sites[i].r_mt_override_bohr = r_mt_override ? r_mt_override[i] : 0.0;
         sites[i].overlap_override = overlap_override ? overlap_override[i] : -1.0;
     }
+    if (xc_mode < 0 || xc_mode > 4 ||
+        mt_mode < 0 || mt_mode > 2 ||
+        backend < 0 || backend > 2 ||
+        precision < 0 || precision > 3) {
+        if (out_err) *out_err = 1;
+        return nullptr;
+    }
     int err = 0;
     int be_used = 0, prec_used = precision;
     double gpu_ms = 0.0, peak_vram_mb = 0.0;
@@ -543,7 +550,11 @@ taris_tmat_t* taris_compute_tmatrix_v2(
     taris_telemetry_t* out_tel,
     int* out_err) {
     if (out_tel) std::memset(out_tel, 0, sizeof(*out_tel));
-    if (!mt || n_energies == 0 || !energies_ry) {
+    if (!mt || n_energies == 0 || !energies_ry ||
+        rel_mode < 0 || rel_mode > 2 ||
+        lmax_mode < 0 || lmax_mode > 2 ||
+        backend < 0 || backend > 2 ||
+        precision < 0 || precision > 3) {
         if (out_err) *out_err = 1;
         return nullptr;
     }
@@ -652,7 +663,7 @@ taris_rad_t* taris_compute_radial_integrals(
     const char* core_hole_label,
     int spectroscopy,
     int* out_err) {
-    if (!mt || !tm) {
+    if (!mt || !tm || spectroscopy < 0 || spectroscopy > 4) {
         if (out_err) *out_err = 1;
         return nullptr;
     }
@@ -684,6 +695,10 @@ int taris_rad_get_energy(
     double* out_e2_re,
     double* out_e2_im) {
     if (!rad || energy_idx < 0 || energy_idx >= rad->sol.n_energies) return 1;
+    if ((out_e1_re == nullptr) != (out_e1_im == nullptr) ||
+        (out_e2_re == nullptr) != (out_e2_im == nullptr)) {
+        return 2;
+    }
     const auto& em = rad->sol.entries[static_cast<size_t>(energy_idx)];
     const bool use_so = (so_branch != 0);
     if (out_e1_re && out_e1_im) {

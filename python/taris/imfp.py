@@ -52,6 +52,8 @@ def tpp2m_imfp_angstrom(
     mol_wt = float(molar_mass)
     eg = float(band_gap_ev)
     ep = 28.816 * math.sqrt(nv * rho / mol_wt)
+    if rho <= 0.0:
+        raise ValueError(f"TPP-2M density rho_g_cm3 must be positive, got {rho}")
     beta = -0.10 + 0.944 / math.sqrt(ep * ep + eg * eg) + 0.069 * (rho ** 0.1)
     gamma = 0.191 / math.sqrt(rho)
     u = (ep * ep) / 829.4
@@ -62,7 +64,9 @@ def tpp2m_imfp_angstrom(
 
 
 def infer_tpp2m_material(symbols: Sequence[str]) -> str | None:
-    uniq = {s.strip() for s in symbols}
+    uniq = {s.strip() for s in symbols if s.strip() and s.strip().lower() != "x"}
+    if not uniq:
+        return None
     if len(uniq) == 1:
         sym = next(iter(uniq))
         return sym if sym in TPP2M_MATERIALS else None

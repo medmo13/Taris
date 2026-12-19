@@ -132,8 +132,8 @@ def is_enabled() -> bool:
     no_viz = os.environ.get("TARIS_NO_VIZ")
     if no_viz is not None:
         parsed = _parse_env_bool(no_viz)
-        if parsed is not None:
-            return not parsed
+        if parsed is True:
+            return False
     viz = os.environ.get("TARIS_VIZ")
     if viz is not None:
         parsed = _parse_env_bool(viz)
@@ -862,7 +862,8 @@ def _draw_legend_row(
 
     z_nums = cl.atomic_numbers
     is_es = z_nums == 0
-    colors, _, _, _ = _resolve_colors_and_sizes(cl, color_by, muffintin, highlight_absorber=highlight_absorber)
+    colors, _, _, layers = _resolve_colors_and_sizes(cl, color_by, muffintin, highlight_absorber=highlight_absorber)
+    proto_ids = np.asarray(muffintin.atom_to_proto, dtype=np.int32) if muffintin is not None else None
 
     entries: list[tuple[str, str, bool]] = []
     seen_labels: set[str] = set()
@@ -882,10 +883,15 @@ def _draw_legend_row(
         for i, col in enumerate(colors):
             if is_es[i] or (highlight_absorber and i == cl.absorber_index):
                 continue
-            lbl = f"{color_by.title()} {i}" if len(entries) < 4 else None
+            if color_by == "layer":
+                lbl = f"Layer {int(layers[i])}"
+            elif color_by == "prototype" and proto_ids is not None:
+                lbl = f"Proto {int(proto_ids[i])}"
+            else:
+                lbl = f"{color_by.title()} {i}"
             if col not in seen_labels and len(entries) < 5:
                 seen_labels.add(col)
-                entries.append((lbl or color_by.title(), col, False))
+                entries.append((lbl, col, False))
 
     n_es = int(np.sum(is_es))
     if show_empty_spheres and n_es > 0:
@@ -1517,7 +1523,11 @@ def plot_potentials(
 
     mt = result_or_mt.muffintin if hasattr(result_or_mt, "muffintin") else result_or_mt
     tm = getattr(result_or_mt, "tmatrix", None)
-    e_ev = float(tm.energies_ev[0]) if (energy_ev is None and tm is not None and tm.n_energies > 0) else float(energy_ev or 100.0)
+    e_ev = (
+        float(tm.energies_ev[0])
+        if (energy_ev is None and tm is not None and tm.n_energies > 0)
+        else (100.0 if energy_ev is None else float(energy_ev))
+    )
     e_ry = e_ev / RY_TO_EV
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.2, 4.0), constrained_layout=True)
@@ -1584,23 +1594,39 @@ def plot_tmatrix(
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.2, 4.0), constrained_layout=True)
     cols = ["#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#334155"]
 
+    is_so = str(getattr(getattr(tm, "rel_mode", ""), "name", "")).upper() == "SO"
     if energies.size == 1:
         t_vec = np.asarray(tm.get_t(0, proto_idx), dtype=np.complex128)
+        ent = tm.table[0][proto_idx]
         ls = np.arange(t_vec.size)
-        ax1.bar(ls, np.abs(t_vec), color="#0072B2", width=0.65)
+        if is_so and hasattr(ent, "t_minus"):
+            tm_vec = np.asarray(ent.t_minus[: ent.lmax_used + 1], dtype=np.complex128)
+            ax1.bar(ls - 0.17, np.abs(t_vec), color="#0072B2", width=0.34, label="j=l+1/2")
+            ax1.bar(ls + 0.17, np.abs(tm_vec), color="#D55E00", width=0.34, label="j=l-1/2")
+            ax1.legend(fontsize=7.2)
+        else:
+            ax1.bar(ls, np.abs(t_vec), color="#0072B2", width=0.65)
         ax1.set_xlabel("Angular Momentum l")
         ax1.set_ylabel("|t_l|")
         ax1.set_title(f"(a) Partial-Wave |t_l| @ {energies[0]:.1f} eV (Proto {proto_idx})", fontweight="bold")
-        ent = tm.table[0][proto_idx]
         d_re = np.real(ent.delta[: ent.lmax_used + 1])
-        ax2.plot(np.arange(d_re.size), d_re, "o-", color="#009E73", lw=1.4)
+        if is_so and hasattr(ent, "delta_minus"):
+            dm_re = np.real(ent.delta_minus[: ent.lmax_used + 1])
+            ax2.plot(np.arange(d_re.size), d_re, "o-", color="#009E73", lw=1.4, label="j=l+1/2")
+            ax2.plot(np.arange(dm_re.size), dm_re, "s--", color="#CC79A7", lw=1.2, label="j=l-1/2")
+            ax2.legend(fontsize=7.2)
+        else:
+            ax2.plot(np.arange(d_re.size), d_re, "o-", color="#009E73", lw=1.4)
         ax2.set_xlabel("Angular Momentum l")
         ax2.set_ylabel("Re delta_l (rad)")
         ax2.set_title(f"(b) Phase Shifts Re[delta_l] @ {energies[0]:.1f} eV", fontweight="bold")
     else:
         for idx, l in enumerate(l_values):
             mags = np.array([abs(tm.get_t(ie, proto_idx)[l]) if l <= tm.table[ie][proto_idx].lmax_used else 0.0 for ie in range(energies.size)])
-            ax1.plot(energies, mags, "-o", ms=3.0, color=cols[idx % len(cols)], lw=1.4, label=f"l={l}")
+            ax1.plot(energies, mags, "-o", ms=3.0, color=cols[idx % len(cols)], lw=1.4, label=f"l={l}" + (" (+)" if is_so and l >= 1 else ""))
+            if is_so and l >= 1:
+                mags_m = np.array([abs(tm.table[ie][proto_idx].t_minus[l]) if l <= tm.table[ie][proto_idx].lmax_used else 0.0 for ie in range(energies.size)])
+                ax1.plot(energies, mags_m, "--", color=cols[idx % len(cols)], lw=1.0, alpha=0.85, label=f"l={l} (-)")
         ax1.set_xlabel("Kinetic Energy (eV)")
         ax1.set_ylabel("|t_l(E)|")
         ax1.set_title(f"(a) Single-Site |t_l(E)| Dispersion (Proto {proto_idx})", fontweight="bold")
