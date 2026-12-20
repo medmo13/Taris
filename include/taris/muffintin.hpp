@@ -14,6 +14,9 @@ enum class XcType : int {
     HedinLundqvistReal = 2,
     DiracHaraComplex = 3,
     HedinLundqvistComplex = 4,
+    MpseComplex = 5,
+    MpseReal = 6,
+    PennComplex = 7,
 };
 
 struct SiteSpec {
@@ -53,6 +56,10 @@ struct MuffinTinModel {
     double rs_int;          /* Interstitial Wigner-Seitz parameter (Bohr) */
     double ef_tr_ry;        /* Interstitial Fermi energy reference (Ry) */
     std::vector<int> atom_to_proto;
+    std::vector<int> site_z;
+    std::vector<double> site_x_bohr;
+    std::vector<double> site_y_bohr;
+    std::vector<double> site_z_bohr;
     std::vector<atomic::AtomSolution> species_atoms;
     std::vector<PrototypePotential> prototypes;
 };

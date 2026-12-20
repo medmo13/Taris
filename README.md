@@ -3,7 +3,7 @@
   <br/><br/>
   <a href="https://github.com/medmo13/Taris/actions/workflows/ci.yml"><img src="https://github.com/medmo13/Taris/actions/workflows/ci.yml/badge.svg" alt="CI"/></a>
   <a href="https://github.com/medmo13/Taris/actions/workflows/docs.yml"><img src="https://github.com/medmo13/Taris/actions/workflows/docs.yml/badge.svg" alt="Docs"/></a>
-  <a href="https://github.com/medmo13/Taris/releases/tag/v0.1.7"><img src="https://img.shields.io/badge/release-v0.1.7-0ea5e9.svg" alt="Release v0.1.7"/></a>
+  <a href="https://github.com/medmo13/Taris/releases/tag/v0.2.0"><img src="https://img.shields.io/badge/release-v0.2.0-0ea5e9.svg" alt="Release v0.2.0"/></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-blue.svg" alt="License: GPL v3"/></a>
   <img src="https://img.shields.io/badge/C%2B%2B-20%20%7C%20C23%20ABI-00599C.svg" alt="C++20"/>
   <img src="https://img.shields.io/badge/CUDA-Optional%20GPU-76B900.svg" alt="CUDA Optional"/>
@@ -185,7 +185,7 @@ If you use `Taris` in academic research, please cite [CITATION.cff](CITATION.cff
   author       = {Benaissa, Mohammed},
   title        = {Taris: Relativistic Scattering T-Matrix, Optical Self-Energy, and Radial Integral Engine},
   year         = {2026},
-  version      = {0.1.7},
+  version      = {0.2.0},
   url          = {https://github.com/medmo13/Taris},
   license      = {GPL-3.0-or-later}
 }

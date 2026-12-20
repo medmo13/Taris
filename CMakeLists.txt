@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(taris VERSION 0.1.7 LANGUAGES CXX)
+project(taris VERSION 0.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -10,6 +10,7 @@ option(TARIS_ENABLE_OPENMP "Enable OpenMP CPU parallelism" ON)
 option(TARIS_ENABLE_CUDA "Enable optional CUDA sm_86 GPU backend" ON)
 option(TARIS_ENABLE_NATIVE_ARCH "Enable safe host SIMD flags (-march=native or -mavx2 -mfma) for CXX" ON)
 option(TARIS_ENABLE_OPENBLAS "Enable optional OpenBLAS cblas_dgemm acceleration for CPU Mattheiss" ON)
+option(TARIS_ENABLE_SANITIZERS "Enable ASan+UBSan on taris and C++ tests" OFF)
 
 set(TARIS_GPU_SOURCES src/gpu/taris_gpu_stub.cpp)
 set(TARIS_USE_CUDA OFF)
@@ -34,6 +35,9 @@ add_library(taris SHARED
     src/core/bessel.cpp
     src/core/continuum.cpp
     src/core/exchange_corr.cpp
+    src/core/mpse_cheb2d_data.cpp
+    src/core/mpse_elf.cpp
+    src/core/mpse_kernel.cpp
     src/core/muffintin.cpp
     src/core/oracles.cpp
     src/core/periodic_table.cpp
@@ -85,6 +89,11 @@ target_compile_options(taris PRIVATE
     $<$<COMPILE_LANGUAGE:CXX>:-O3 -Wall -Wextra -Wpedantic ${TARIS_CXX_ARCH_FLAGS}>
     $<$<COMPILE_LANGUAGE:CUDA>:-O3>
 )
+
+if(TARIS_ENABLE_SANITIZERS)
+    target_compile_options(taris PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fsanitize=address,undefined -fno-omit-frame-pointer>)
+    target_link_options(taris PUBLIC -fsanitize=address,undefined)
+endif()
 
 set(TARIS_USE_OPENBLAS OFF)
 if(TARIS_ENABLE_OPENBLAS)
@@ -143,4 +152,18 @@ if(TARIS_BUILD_TESTS)
     target_link_libraries(test_taris_adversarial PRIVATE taris)
     target_compile_options(test_taris_adversarial PRIVATE -O2 -Wall -Wextra -Wpedantic)
     add_test(NAME taris_adversarial COMMAND test_taris_adversarial)
+
+    add_executable(test_taris_mpse tests/cpp/test_mpse.cpp)
+    target_link_libraries(test_taris_mpse PRIVATE taris)
+    target_compile_options(test_taris_mpse PRIVATE -O2 -Wall -Wextra -Wpedantic)
+    add_test(NAME taris_mpse COMMAND test_taris_mpse)
+
+    if(TARIS_ENABLE_SANITIZERS)
+        foreach(_t test_taris_oracles test_taris_atomic test_taris_muffintin
+                   test_taris_continuum test_taris_radial test_taris_adversarial
+                   test_taris_mpse)
+            target_compile_options(${_t} PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+            target_link_options(${_t} PRIVATE -fsanitize=address,undefined)
+        endforeach()
+    endif()
 endif()

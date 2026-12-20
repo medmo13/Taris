@@ -529,6 +529,151 @@ def _load_lib() -> ctypes.CDLL:
         ]
         lib.taris_tmatrix_get_device_ptrs.restype = ctypes.c_int
 
+    # v0.2.0 Sprint 1: Many-Pole GW (MPSE), ELF & self-energy bindings (additive)
+    if hasattr(lib, "taris_poles_create"):
+        c_mpse_cfg_p = ctypes.POINTER(C_TarisMpseConfig)
+        c_poles_diag_p = ctypes.POINTER(C_TarisPolesDiagnostics)
+        c_tmat_opt_p = ctypes.POINTER(C_TarisTmatOptions)
+
+        lib.taris_mpse_config_default.argtypes = [c_mpse_cfg_p]
+        lib.taris_mpse_config_default.restype = None
+
+        lib.taris_tmat_options_default.argtypes = [c_tmat_opt_p]
+        lib.taris_tmat_options_default.restype = None
+
+        lib.taris_poles_create.argtypes = [
+            ctypes.c_size_t,
+            c_dbl_p,
+            c_dbl_p,
+            c_dbl_p,
+            ctypes.c_double,
+            ctypes.c_double,
+            c_int_p,
+        ]
+        lib.taris_poles_create.restype = c_void_p
+
+        lib.taris_poles_fit_elf.argtypes = [
+            ctypes.c_size_t,
+            c_dbl_p,
+            c_dbl_p,
+            ctypes.c_double,
+            ctypes.c_double,
+            ctypes.c_size_t,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_double,
+            ctypes.c_int,
+            c_poles_diag_p,
+            c_int_p,
+        ]
+        lib.taris_poles_fit_elf.restype = c_void_p
+
+        lib.taris_poles_auto_from_mt.argtypes = [
+            c_void_p,
+            ctypes.c_double,
+            ctypes.c_double,
+            ctypes.c_size_t,
+            c_poles_diag_p,
+            c_int_p,
+        ]
+        lib.taris_poles_auto_from_mt.restype = c_void_p
+
+        lib.taris_poles_free.argtypes = [c_void_p]
+        lib.taris_poles_free.restype = None
+
+        lib.taris_poles_get_diagnostics.argtypes = [c_void_p, c_poles_diag_p]
+        lib.taris_poles_get_diagnostics.restype = ctypes.c_int
+
+        lib.taris_poles_unpack.argtypes = [
+            c_void_p,
+            ctypes.c_size_t,
+            c_dbl_p,
+            c_dbl_p,
+            c_dbl_p,
+            c_dbl_p,
+            c_dbl_p,
+        ]
+        lib.taris_poles_unpack.restype = ctypes.c_int
+
+        lib.taris_se_eval_batch.argtypes = [
+            c_void_p,
+            c_mpse_cfg_p,
+            ctypes.c_double,
+            ctypes.c_double,
+            ctypes.c_double,
+            ctypes.c_double,
+            ctypes.c_int,
+            ctypes.c_size_t,
+            c_dbl_p,
+            c_dbl_p,
+            c_dbl_p,
+            c_dbl_p,
+            c_dbl_p,
+            c_dbl_p,
+            c_dbl_p,
+            c_dbl_p,
+            c_dbl_p,
+            c_dbl_p,
+        ]
+        lib.taris_se_eval_batch.restype = ctypes.c_int
+
+        lib.taris_se_eval_offshell_ry.argtypes = [
+            c_void_p,
+            c_mpse_cfg_p,
+            ctypes.c_double,
+            ctypes.c_double,
+            ctypes.c_size_t,
+            c_dbl_p,
+            c_dbl_p,
+            c_dbl_p,
+        ]
+        lib.taris_se_eval_offshell_ry.restype = ctypes.c_int
+
+        lib.taris_mt_query_self_energy.argtypes = [
+            c_void_p,
+            c_void_p,
+            c_mpse_cfg_p,
+            ctypes.c_int,
+            ctypes.c_double,
+            ctypes.c_double,
+            ctypes.c_size_t,
+            c_dbl_p,
+            c_dbl_p,
+            c_dbl_p,
+            c_dbl_p,
+            c_dbl_p,
+            c_dbl_p,
+            c_dbl_p,
+            c_dbl_p,
+            c_dbl_p,
+            c_dbl_p,
+        ]
+        lib.taris_mt_query_self_energy.restype = ctypes.c_int
+
+        lib.taris_mt_eval_proto_potential_v2.argtypes = [
+            c_void_p,
+            ctypes.c_size_t,
+            ctypes.c_double,
+            ctypes.c_double,
+            c_void_p,
+            c_mpse_cfg_p,
+            c_dbl_p,
+            c_dbl_p,
+            c_dbl_p,
+            c_dbl_p,
+        ]
+        lib.taris_mt_eval_proto_potential_v2.restype = ctypes.c_int
+
+        lib.taris_compute_tmatrix_v3.argtypes = [
+            c_void_p,
+            ctypes.c_size_t,
+            c_dbl_p,
+            c_tmat_opt_p,
+            c_tel_p,
+            c_int_p,
+        ]
+        lib.taris_compute_tmatrix_v3.restype = c_void_p
+
     return lib
 
 
@@ -564,6 +709,52 @@ class C_TarisTmatDeviceView(ctypes.Structure):
             "d_lmax_used": int(self.d_lmax_used) if self.d_lmax_used else 0,
             "d_atom_to_proto": int(self.d_atom_to_proto) if self.d_atom_to_proto else 0,
         }
+
+
+class C_TarisMpseConfig(ctypes.Structure):
+    _fields_ = [
+        ("struct_size", ctypes.c_size_t),
+        ("dispersion_mode", ctypes.c_int),
+        ("scaling_mode", ctypes.c_int),
+        ("eval_mode", ctypes.c_int),
+        ("onshell_dyson", ctypes.c_int),
+        ("rs_empty_cutoff_bohr", ctypes.c_double),
+        ("cheb_tol_ry", ctypes.c_double),
+        ("atomic_density_bohr3", ctypes.c_double),
+    ]
+
+
+class C_TarisPolesDiagnostics(ctypes.Structure):
+    _fields_ = [
+        ("n_poles", ctypes.c_size_t),
+        ("omega_p_ref_ry", ctypes.c_double),
+        ("rs_ref_bohr", ctypes.c_double),
+        ("gap_ry", ctypes.c_double),
+        ("f_sum_ratio", ctypes.c_double),
+        ("kk_ps_sum", ctypes.c_double),
+        ("bethe_mean_exc_ry", ctypes.c_double),
+        ("elf_l2_rel_err", ctypes.c_double),
+    ]
+
+
+class C_TarisTmatOptions(ctypes.Structure):
+    _fields_ = [
+        ("struct_size", ctypes.c_size_t),
+        ("rel_mode", ctypes.c_int),
+        ("lmax_mode", ctypes.c_int),
+        ("imposed_lmax", ctypes.c_int),
+        ("max_tl", ctypes.c_int),
+        ("tl_threshold", ctypes.c_double),
+        ("gamma_ry", ctypes.c_double),
+        ("v0_shift_ry", ctypes.c_double),
+        ("imfp_override_bohr", ctypes.POINTER(ctypes.c_double)),
+        ("real_phases_only", ctypes.c_int),
+        ("l_promote_cutoff", ctypes.c_int),
+        ("backend", ctypes.c_int),
+        ("precision", ctypes.c_int),
+        ("poles_override", ctypes.c_void_p),
+        ("mpse_override", ctypes.POINTER(C_TarisMpseConfig)),
+    ]
 
 
 class C_TarisTelemetry(ctypes.Structure):

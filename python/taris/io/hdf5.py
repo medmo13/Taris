@@ -197,7 +197,7 @@ def save_hdf5(
     with h5py.File(out_path, "w") as f:
         f.attrs["NX_class"] = "NXroot"
         f.attrs["default"] = "entry"
-        f.attrs["schema"] = "taris.nexus/v0.1.7"
+        f.attrs["schema"] = "taris.nexus/v0.2.0"
         f.attrs["taris_version"] = str(taris_version())
         entry = f.create_group("entry")
         _write_result_to_group(
@@ -439,7 +439,7 @@ class DatasetWriter:
         self.compression_opts = compression_opts
         self._file = self._h5py.File(self.path, "w")
         self._file.attrs["NX_class"] = "NXroot"
-        self._file.attrs["schema"] = "taris.dataset/v0.1.7"
+        self._file.attrs["schema"] = "taris.dataset/v0.2.0"
         self._file.attrs["taris_version"] = str(taris_version())
         self._runs = self._file.create_group("runs")
         self._vectors: list[np.ndarray] = []

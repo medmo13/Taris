@@ -53,6 +53,26 @@ from .radial import (
     compute_radial_integrals,
 )
 from .imfp import TPP2M_MATERIALS, tpp2m_imfp_angstrom
+from .elf import (
+    OPTICAL_ELF_PRESETS,
+    OpticalElfData,
+    get_optical_elf,
+    get_optical_poles,
+    load_elf_file,
+    load_poles_from_elf_file,
+)
+from .mpse import (
+    DispersionMode,
+    ElfFitMethod,
+    MpseConfig,
+    MpseEvalMode,
+    MpseScalingMode,
+    OffShellSelfEnergyResult,
+    PolesDiagnostics,
+    PoleSet,
+    SelfEnergyResult,
+    query_muffintin_self_energy,
+)
 from .config import (
     CacheConfig,
     ContinuumConfig,
@@ -68,9 +88,10 @@ from .cache import TarisCache
 from .descriptors import extract_descriptors
 from .optimize import EmptySphereOptResult, evaluate_muffin_tin_loss, optimize_empty_spheres
 from .calculator import Calculator, TarisResult
+from .viz import plot_elf, plot_self_energy
 from . import io, optimize, surface, viz
 
-__version__ = "0.1.7"
+__version__ = "0.2.0"
 
 __all__ = [
     "__version__",
@@ -118,6 +139,22 @@ __all__ = [
     "compute_radial_integrals",
     "TPP2M_MATERIALS",
     "tpp2m_imfp_angstrom",
+    "OPTICAL_ELF_PRESETS",
+    "OpticalElfData",
+    "load_elf_file",
+    "load_poles_from_elf_file",
+    "get_optical_elf",
+    "get_optical_poles",
+    "DispersionMode",
+    "MpseScalingMode",
+    "MpseEvalMode",
+    "ElfFitMethod",
+    "MpseConfig",
+    "PolesDiagnostics",
+    "SelfEnergyResult",
+    "OffShellSelfEnergyResult",
+    "PoleSet",
+    "query_muffintin_self_energy",
     "MtMode",
     "parse_mt_mode",
     "CoreHole",
@@ -137,5 +174,7 @@ __all__ = [
     "surface",
     "optimize",
     "viz",
+    "plot_elf",
+    "plot_self_energy",
     "io",
 ]

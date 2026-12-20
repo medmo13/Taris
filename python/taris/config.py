@@ -15,6 +15,7 @@ class MtMode(IntEnum):
     NORMAN = 0
     TOUCHING = 1
     AFOLP = 2
+    NORMAN_CHARGE = 3
 
 
 def parse_mt_mode(mode: str | int | MtMode) -> MtMode:
@@ -29,6 +30,9 @@ def parse_mt_mode(mode: str | int | MtMode) -> MtMode:
         "touching": MtMode.TOUCHING,
         "afolp": MtMode.AFOLP,
         "auto_overlap": MtMode.AFOLP,
+        "norman_charge": MtMode.NORMAN_CHARGE,
+        "norman_q": MtMode.NORMAN_CHARGE,
+        "stdcrm": MtMode.NORMAN_CHARGE,
     }
     if key in mapping:
         return mapping[key]
@@ -91,6 +95,7 @@ class OpticalConfig:
     imfp: str | float | list[float] | None = None
     imfp_params: dict[str, Any] | None = None
     v0_shift_ev: float = 0.0
+    mpse: dict[str, Any] | None = None
 
 
 @dataclass
@@ -154,7 +159,7 @@ class TarisConfig:
     continuum: ContinuumConfig = field(default_factory=ContinuumConfig)
     execution: ExecutionConfig = field(default_factory=ExecutionConfig)
     cache: CacheConfig = field(default_factory=CacheConfig)
-    schema_version: str = "taris.config/v0.1.7"
+    schema_version: str = "taris.config/v0.2.0"
 
     def to_dict(self) -> dict[str, Any]:
         """Return a JSON-serializable nested dictionary of all parameters."""
@@ -178,7 +183,7 @@ class TarisConfig:
             continuum=ContinuumConfig(**data["continuum"]) if data.get("continuum") is not None else ContinuumConfig(),
             execution=ExecutionConfig(**data["execution"]) if data.get("execution") is not None else ExecutionConfig(),
             cache=CacheConfig(**data["cache"]) if data.get("cache") is not None else CacheConfig(),
-            schema_version=str(data.get("schema_version", "taris.config/v0.1.7")),
+            schema_version=str(data.get("schema_version", "taris.config/v0.2.0")),
         )
 
     @classmethod

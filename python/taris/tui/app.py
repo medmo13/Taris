@@ -63,6 +63,8 @@ class TUIState:
     level: str = "2p"
     energy_spec: str = "100,200,300"
     xc: str = "hl"
+    elf_preset: str = "auto"
+    n_poles: int = 16
     imfp: str = "auto"
     relativity: str = "sr"
     mt_mode: str = "norman"
@@ -147,27 +149,53 @@ def generate_reproducible_script(
         ]
 
     imfp_repr = "None" if state.imfp == "auto" else repr(state.imfp)
-    lines += [
-        "",
-        "calc = taris.Calculator(",
-        f"    spectroscopy={state.spectroscopy!r},",
-        f"    xc={state.xc!r},",
-        f"    relativity={state.relativity!r},",
-        f"    imfp={imfp_repr},",
-        f"    mt_mode={state.mt_mode!r},",
-        f"    radius_overlapping={state.overlap:.4f},",
-        f"    core_hole_fraction={state.core_hole_fraction:.3f},",
-        f"    v0_shift_ev={state.v0_shift_ev:.3f},",
-        f"    s02={state.s02:.3f},",
-        f"    real_phases_only={state.real_phases_only!r},",
-        f"    backend={state.backend!r},",
-        f"    precision={state.precision!r},",
-        f"    cache={state.use_cache!r},",
-        ")",
-        f"res = calc.calculate(cluster, {energies!r}, level={state.level!r})",
-        f'print(f"V0={{res.tmatrix.v0_ry[0]*{RY_TO_EV:.6f}:.2f}} eV, l_max={{res.tmatrix.max_l_global}}")',
-        "",
-    ]
+    use_preset_poles = state.xc in ("mpse", "mpse_real", "penn") and state.elf_preset != "auto"
+    if use_preset_poles:
+        lines += [
+            "",
+            f"with taris.get_optical_poles({state.elf_preset!r}, n_poles={int(state.n_poles)}) as poles:",
+            "    calc = taris.Calculator(",
+            f"        spectroscopy={state.spectroscopy!r},",
+            f"        xc={state.xc!r},",
+            f"        relativity={state.relativity!r},",
+            f"        imfp={imfp_repr},",
+            "        poles=poles,",
+            f"        mt_mode={state.mt_mode!r},",
+            f"        radius_overlapping={state.overlap:.4f},",
+            f"        core_hole_fraction={state.core_hole_fraction:.3f},",
+            f"        v0_shift_ev={state.v0_shift_ev:.3f},",
+            f"        s02={state.s02:.3f},",
+            f"        real_phases_only={state.real_phases_only!r},",
+            f"        backend={state.backend!r},",
+            f"        precision={state.precision!r},",
+            f"        cache={state.use_cache!r},",
+            "    )",
+            f"    res = calc.calculate(cluster, {energies!r}, level={state.level!r})",
+            f'print(f"V0={{res.tmatrix.v0_ry[0]*{RY_TO_EV:.6f}:.2f}} eV, l_max={{res.tmatrix.max_l_global}}")',
+            "",
+        ]
+    else:
+        lines += [
+            "",
+            "calc = taris.Calculator(",
+            f"    spectroscopy={state.spectroscopy!r},",
+            f"    xc={state.xc!r},",
+            f"    relativity={state.relativity!r},",
+            f"    imfp={imfp_repr},",
+            f"    mt_mode={state.mt_mode!r},",
+            f"    radius_overlapping={state.overlap:.4f},",
+            f"    core_hole_fraction={state.core_hole_fraction:.3f},",
+            f"    v0_shift_ev={state.v0_shift_ev:.3f},",
+            f"    s02={state.s02:.3f},",
+            f"    real_phases_only={state.real_phases_only!r},",
+            f"    backend={state.backend!r},",
+            f"    precision={state.precision!r},",
+            f"    cache={state.use_cache!r},",
+            ")",
+            f"res = calc.calculate(cluster, {energies!r}, level={state.level!r})",
+            f'print(f"V0={{res.tmatrix.v0_ry[0]*{RY_TO_EV:.6f}:.2f}} eV, l_max={{res.tmatrix.max_l_global}}")',
+            "",
+        ]
     return "\n".join(lines)
 
 
@@ -540,6 +568,9 @@ class TarisTUI(App[None]):
                         yield Select(
                             [
                                 ("HL", "hl"),
+                                ("MPSE (GW)", "mpse"),
+                                ("MPSE real", "mpse_real"),
+                                ("Penn FPA", "penn"),
                                 ("DH cmp", "dh_complex"),
                                 ("DH real", "dh_real"),
                                 ("HL real", "hl_real"),
@@ -557,13 +588,38 @@ class TarisTUI(App[None]):
                             allow_blank=False,
                             id="sel-imfp",
                         )
+                with Horizontal(classes="row-2"):
+                    with Vertical():
+                        yield Label("ELF preset", classes="ctrl-label")
+                        yield Select(
+                            [
+                                ("Auto (Voronoi)", "auto"),
+                                ("Al", "Al"),
+                                ("Cu", "Cu"),
+                                ("Au", "Au"),
+                                ("Si", "Si"),
+                                ("MgO", "MgO"),
+                                ("Diamond", "Diamond"),
+                            ],
+                            value="auto",
+                            allow_blank=False,
+                            id="sel-elf",
+                        )
+                    with Vertical():
+                        yield Label("Poles N_p", classes="ctrl-label")
+                        yield Input(value="16", id="inp-npoles")
 
                 yield Label("MUFFIN-TIN & BACKEND", classes="sec-title")
                 with Horizontal(classes="row-2"):
                     with Vertical():
                         yield Label("MT mode", classes="ctrl-label")
                         yield Select(
-                            [("Norman", "norman"), ("Touching", "touching")],
+                            [
+                                ("Norman", "norman"),
+                                ("Norman Q", "norman_charge"),
+                                ("Touching", "touching"),
+                                ("AFOLP", "afolp"),
+                            ],
                             value="norman",
                             allow_blank=False,
                             id="sel-mt",
@@ -881,6 +937,8 @@ class TarisTUI(App[None]):
             level=self.query_one("#inp-level", Input).value.strip() or "2p",
             energy_spec=self.query_one("#inp-energies", Input).value.strip() or "100,200,300",
             xc=str(self.query_one("#sel-xc", Select).value),
+            elf_preset=str(self.query_one("#sel-elf", Select).value),
+            n_poles=max(1, min(64, _i("#inp-npoles", 16))),
             imfp=str(self.query_one("#sel-imfp", Select).value),
             relativity=str(self.query_one("#sel-rel", Select).value),
             mt_mode=str(self.query_one("#sel-mt", Select).value),
@@ -1193,14 +1251,18 @@ class TarisTUI(App[None]):
             return
         self._busy = True
         state = self.call_from_thread(self.read_state)
+        poles_obj = None
         try:
             energies = parse_energy_spec(state.energy_spec)
             imfp_arg = None if state.imfp == "auto" else state.imfp
+            if state.xc in ("mpse", "mpse_real", "penn") and state.elf_preset != "auto":
+                poles_obj = taris.get_optical_poles(state.elf_preset, n_poles=state.n_poles)
             calc = taris.Calculator(
                 spectroscopy=state.spectroscopy,
                 xc=state.xc,
                 relativity=state.relativity,
                 imfp=imfp_arg,
+                poles=poles_obj,
                 mt_mode=state.mt_mode,
                 radius_overlapping=state.overlap,
                 core_hole_fraction=state.core_hole_fraction,
@@ -1230,6 +1292,8 @@ class TarisTUI(App[None]):
         except Exception as exc:
             self.call_from_thread(self._log, f"[bold red]Calculation error:[/] {exc}")
         finally:
+            if poles_obj is not None:
+                poles_obj.close()
             self._busy = False
 
     @work(thread=True)

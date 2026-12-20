@@ -526,7 +526,7 @@ int test_abi_adversarial_boundaries_and_fuzzing() {
     /* 1. Invalid enum ranges in build_muffintin_v2. */
     const int z1[1] = {29};
     const double zero1[1] = {0.0};
-    const int bad_xc[] = {-1, 5, 99};
+    const int bad_xc[] = {-1, 8, 99};
     for (int xc : bad_xc) {
         int err = 0;
         if (taris_build_muffintin_v2(
@@ -537,7 +537,7 @@ int test_abi_adversarial_boundaries_and_fuzzing() {
             return 1;
         }
     }
-    for (int mt_m : {-1, 3, 99}) {
+    for (int mt_m : {-1, 4, 99}) {
         int err = 0;
         if (taris_build_muffintin_v2(
                 1, z1, zero1, zero1, zero1, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
@@ -1010,6 +1010,94 @@ int test_tmatrix_device_ptrs_abi() {
     return 0;
 }
 
+int test_mpse_adversarial_abi() {
+    /* 1. Invalid pole counts, NULL pointers, negative/NaN/Inf params */
+    int err = 0;
+    const double w_ok[1] = {1.0};
+    const double g_ok[1] = {0.2};
+    const double wt_ok[1] = {1.0};
+    const double nan_v = std::numeric_limits<double>::quiet_NaN();
+    const double inf_v = std::numeric_limits<double>::infinity();
+
+    if (taris_poles_create(0, w_ok, g_ok, wt_ok, 1.0, 0.0, &err) != nullptr || err == 0) return 1;
+    if (taris_poles_create(257, w_ok, g_ok, wt_ok, 1.0, 0.0, &err) != nullptr || err == 0) return 1;
+    if (taris_poles_create(1, nullptr, g_ok, wt_ok, 1.0, 0.0, &err) != nullptr || err == 0) return 1;
+    const double w_neg[1] = {-0.5};
+    if (taris_poles_create(1, w_neg, g_ok, wt_ok, 1.0, 0.0, &err) != nullptr || err == 0) return 1;
+    const double g_neg[1] = {-0.1};
+    if (taris_poles_create(1, w_ok, g_neg, wt_ok, 1.0, 0.0, &err) != nullptr || err == 0) return 1;
+    const double w_nan[1] = {nan_v};
+    if (taris_poles_create(1, w_nan, g_ok, wt_ok, 1.0, 0.0, &err) != nullptr || err == 0) return 1;
+    const double wt_inf[1] = {inf_v};
+    if (taris_poles_create(1, w_ok, g_ok, wt_inf, 1.0, 0.0, &err) != nullptr || err == 0) return 1;
+    if (taris_poles_create(1, w_ok, g_ok, wt_ok, -1.0, 0.0, &err) != nullptr || err == 0) return 1;
+    if (taris_poles_create(1, w_ok, g_ok, wt_ok, 1.0, -0.1, &err) != nullptr || err == 0) return 1;
+
+    taris_poles_t* ps = taris_poles_create(1, w_ok, g_ok, wt_ok, 1.0, 0.0, &err);
+    if (!ps || err != 0) return 1;
+
+    /* 2. Bad struct_size & NULL guards on query / tmatrix_v3 */
+    taris_mpse_config_t bad_cfg{};
+    taris_mpse_config_default(&bad_cfg);
+    bad_cfg.struct_size = 4;
+    const double e1[1] = {5.0};
+    double re = 0.0, im = 0.0;
+    if (taris_se_eval_batch(ps, &bad_cfg, 2.5, 0.0, 0.0, 0.0, TARIS_REL_SR, 1, e1,
+                            &re, &im, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr) == 0) {
+        taris_poles_free(ps);
+        return 1;
+    }
+    if (taris_se_eval_offshell_ry(nullptr, nullptr, 2.5, 1.0, 1, e1, &re, &im) == 0) {
+        taris_poles_free(ps);
+        return 1;
+    }
+
+    /* 3. Contradictory TARIS_XC_PENN_COMPLEX + TARIS_DISP_LUNDQVIST must be rejected */
+    const int z2[2] = {29, 0};  /* Cu + Z=0 empty sphere */
+    const double x2[2] = {0.0, 2.0};
+    const double y2[2] = {0.0, 0.0};
+    const double zp2[2] = {0.0, 0.0};
+    const int abs2[2] = {1, 0};
+    taris_mt_t* mt_penn = taris_build_muffintin(
+        2, z2, x2, y2, zp2, abs2, nullptr, nullptr, nullptr, nullptr,
+        TARIS_XC_PENN_COMPLEX, 0.0, 0.9 * TARIS_ANGSTROM_TO_BOHR, 2.0 / 3.0, &err);
+    if (!mt_penn || err != 0) {
+        taris_poles_free(ps);
+        return 1;
+    }
+    taris_mpse_config_t bad_disp{};
+    taris_mpse_config_default(&bad_disp);
+    bad_disp.dispersion_mode = TARIS_DISP_LUNDQVIST;
+    taris_tmat_options_t opt{};
+    taris_tmat_options_default(&opt);
+    opt.mpse_override = &bad_disp;
+    if (taris_compute_tmatrix_v3(mt_penn, 1, e1, &opt, nullptr, &err) != nullptr || err == 0) {
+        taris_free_muffintin(mt_penn);
+        taris_poles_free(ps);
+        return 1;
+    }
+
+    /* 4. OpenMP concurrent queries on immutable taris_mt_t* */
+    int bad_omp = 0;
+#ifdef _OPENMP
+#pragma omp parallel for reduction(+ : bad_omp)
+#endif
+    for (int t = 0; t < 8; ++t) {
+        double r_o = 0.0, i_o = 0.0;
+        const double e_t = (3.0 + t) * 1.0;
+        if (taris_mt_query_self_energy(
+                mt_penn, ps, nullptr, TARIS_REL_SR, 0.0, 0.0, 1, &e_t,
+                &r_o, &i_o, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr) != 0 ||
+            !std::isfinite(r_o) || !std::isfinite(i_o)) {
+            bad_omp += 1;
+        }
+    }
+
+    taris_free_muffintin(mt_penn);
+    taris_poles_free(ps);
+    return bad_omp == 0 ? 0 : 1;
+}
+
 }  // namespace
 
 int main() {
@@ -1028,10 +1116,11 @@ int main() {
     run("abi_adversarial_boundaries_and_fuzzing", test_abi_adversarial_boundaries_and_fuzzing);
     run("multithreaded_scf_cache_mt_and_continuum_stress", test_multithreaded_scf_cache_mt_and_continuum_stress);
     run("tmatrix_device_ptrs_abi", test_tmatrix_device_ptrs_abi);
+    run("mpse_adversarial_abi", test_mpse_adversarial_abi);
     if (failures != 0) {
-        std::fprintf(stderr, "taris C++ adversarial ABI tests FAILED (%d/%d).\n", failures, 6);
+        std::fprintf(stderr, "taris C++ adversarial ABI tests FAILED (%d/%d).\n", failures, 7);
         return 1;
     }
-    std::printf("taris C++ adversarial ABI tests PASSED (6/6).\n");
+    std::printf("taris C++ adversarial ABI tests PASSED (7/7).\n");
     return 0;
 }

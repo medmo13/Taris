@@ -331,4 +331,38 @@ std::vector<OrbitalSpec> build_configuration(
     return out;
 }
 
+double standard_atomic_volume_bohr3(int z, bool carbon_sp2) {
+    /* Standard STP solid atomic volume Omega_0(Z) in Bohr^3 (1 A^3 = 6.7483345 Bohr^3).
+     * Z = 0 (empty sphere) returns 0.0; Z = 6 defaults to diamond sp^3 (38.26 Bohr^3),
+     * or graphite sp^2 (59.35 Bohr^3) when carbon_sp2 == true.
+     * For noble gases / light gases, uses condensed-solid / covalent STP reference volume. */
+    static constexpr double kAtomicVolBohr3[104] = {
+        /* 0: X */ 0.0,
+        /* 1-10: H..Ne */
+        158.0, 211.0, 146.1, 54.6, 51.3, 38.26, 152.0, 121.0, 117.0, 152.0,
+        /* 11-20: Na..Ca */
+        266.0, 156.9, 112.1, 135.1, 129.0, 174.0, 200.0, 255.0, 509.0, 293.0,
+        /* 21-30: Sc..Zn */
+        169.0, 119.3, 93.4, 80.9, 82.6, 79.4, 74.9, 73.7, 79.7, 102.6,
+        /* 31-40: Ga..Zr */
+        132.2, 152.7, 145.6, 184.4, 224.0, 307.0, 626.0, 378.0, 222.8, 157.0,
+        /* 41-50: Nb..Sn */
+        121.1, 105.5, 96.7, 91.5, 92.9, 99.3, 115.2, 145.6, 176.6, 182.6,
+        /* 51-60: Sb..Nd */
+        203.7, 229.0, 287.0, 405.0, 791.0, 429.0, 252.0, 232.0, 233.0, 230.0,
+        /* 61-70: Pm..Yb */
+        227.0, 223.0, 325.0, 223.0, 216.0, 213.0, 210.0, 206.0, 203.0, 279.0,
+        /* 71-80: Lu..Hg */
+        199.0, 150.5, 121.5, 106.7, 99.2, 94.6, 95.3, 101.9, 114.5, 158.0,
+        /* 81-90: Tl..Th */
+        193.0, 204.6, 239.0, 254.0, 270.0, 430.0, 810.0, 460.0, 253.0, 222.0,
+        /* 91-103: Pa..Lr */
+        170.0, 140.4, 129.0, 134.0, 198.0, 203.0, 189.0, 184.0, 180.0, 175.0,
+        171.0, 168.0, 165.0
+    };
+    if (z <= 0 || z > 103) return 0.0;
+    if (z == 6 && carbon_sp2) return 59.35;
+    return kAtomicVolBohr3[z];
+}
+
 }  // namespace taris::atomic

@@ -1701,6 +1701,133 @@ def plot_bo_result(
     return fig, (ax1, ax2)
 
 
+def plot_self_energy(
+    se_or_result: Any,
+    *,
+    energies_ev: Sequence[float] | np.ndarray | None = None,
+    title: str | None = None,
+    save_path: str | pathlib.Path | None = None,
+    show: bool | None = None,
+    enabled: bool | None = None,
+):
+    """Plot complex self-energy Sigma(E) (Re, |Im|) and IMFP lambda(E) from a SelfEnergyResult or TarisResult."""
+    import matplotlib.pyplot as plt
+
+    if hasattr(se_or_result, "query_self_energy"):
+        e_arr = (
+            np.asarray(energies_ev, dtype=np.float64)
+            if energies_ev is not None
+            else np.asarray(se_or_result.tmatrix.energies_ev, dtype=np.float64)
+        )
+        se = se_or_result.query_self_energy(e_arr)
+    else:
+        se = se_or_result
+        e_arr = np.asarray(se.energies_ev, dtype=np.float64)
+
+    re_ev = np.asarray(se.re_sigma_ev, dtype=np.float64)
+    im_ev = np.asarray(se.im_sigma_mag_ev, dtype=np.float64)
+    imfp = np.asarray(se.imfp_angstrom, dtype=np.float64)
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.2, 4.0), facecolor="#FFFFFF")
+    fig.subplots_adjust(wspace=0.28)
+    for ax in (ax1, ax2):
+        ax.set_facecolor("#FFFFFF")
+        ax.spines["top"].set_visible(False)
+        ax.spines["right"].set_visible(False)
+        ax.grid(True, alpha=0.22, linewidth=0.5)
+
+    ax1.plot(e_arr, re_ev, color="#0072B2", linewidth=1.7, label=r"$\mathrm{Re}\,\Sigma(E)$")
+    ax1.plot(e_arr, -im_ev, color="#D55E00", linewidth=1.7, linestyle="--", label=r"$-|\mathrm{Im}\,\Sigma(E)|$")
+    ax1.axhline(0.0, color="#64748B", linewidth=0.7, linestyle=":")
+    ax1.set_xlabel("Kinetic energy $E - E_F$ (eV)")
+    ax1.set_ylabel(r"Self-energy $\Sigma(E)$ (eV)")
+    ax1.set_title("(a) Complex Optical Self-Energy")
+    ax1.legend(loc="best", fontsize=8.0, frameon=True, facecolor="white", edgecolor="#E2E8F0")
+
+    mask = np.isfinite(imfp) & (imfp > 0.0) & (imfp < 1e4)
+    if np.any(mask):
+        ax2.plot(e_arr[mask], imfp[mask], color="#009E73", linewidth=1.8, label=r"IMFP $\lambda(E)$")
+    ax2.set_xlabel("Kinetic energy $E - E_F$ (eV)")
+    ax2.set_ylabel(r"IMFP $\lambda(E)$ ($\mathrm{\AA}$)")
+    ax2.set_title("(b) Inelastic Mean Free Path")
+    ax2.legend(loc="best", fontsize=8.0, frameon=True, facecolor="white", edgecolor="#E2E8F0")
+
+    if title:
+        fig.suptitle(title, fontsize=10.5, fontweight="bold", y=1.01)
+
+    if save_path is not None:
+        out = pathlib.Path(save_path)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(out, dpi=200, bbox_inches="tight", pad_inches=0.06, facecolor="#FFFFFF")
+
+    if show and _effective_show(enabled):
+        plt.show()
+    elif not show:
+        plt.close(fig)
+    return fig, (ax1, ax2)
+
+
+def plot_elf(
+    elf_data: Any,
+    poles: Any | None = None,
+    *,
+    title: str | None = None,
+    max_omega_ev: float = 120.0,
+    save_path: str | pathlib.Path | None = None,
+    show: bool | None = None,
+    enabled: bool | None = None,
+):
+    """Plot an optical Energy-Loss Function Im[-1/eps(w)] with optional fitted Kas pole sticks."""
+    import matplotlib.pyplot as plt
+
+    w = np.asarray(elf_data.omega_ev, dtype=np.float64)
+    L = np.asarray(elf_data.elf, dtype=np.float64)
+    mask = (w >= 0.0) & (w <= float(max_omega_ev))
+
+    fig, ax = plt.subplots(figsize=(6.4, 3.8), facecolor="#FFFFFF")
+    ax.set_facecolor("#FFFFFF")
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+    ax.grid(True, alpha=0.22, linewidth=0.5)
+
+    ax.plot(w[mask], L[mask], color="#0072B2", linewidth=1.75, label=rf"{getattr(elf_data, 'name', 'ELF')} optical ELF")
+    ax.fill_between(w[mask], 0.0, L[mask], color="#0072B2", alpha=0.12)
+
+    if poles is not None:
+        pw = np.asarray(poles.omega_ev, dtype=np.float64)
+        pf = np.asarray(poles.weight, dtype=np.float64)
+        pm = pw <= float(max_omega_ev)
+        if np.any(pm):
+            peak_l = float(np.max(L[mask])) if np.any(mask) and float(np.max(L[mask])) > 0.0 else 1.0
+            max_f = float(np.max(pf[pm])) if float(np.max(pf[pm])) > 0.0 else 1.0
+            heights = 0.88 * peak_l * (pf[pm] / max_f)
+            ax.vlines(pw[pm], 0.0, heights, color="#D55E00", linewidth=1.35, alpha=0.88,
+                      label=f"Fitted poles ($N_p={int(poles.n_poles)}$)")
+            ax.scatter(pw[pm], heights, color="#D55E00", s=16, zorder=4)
+
+    gap_ev = float(getattr(elf_data, "gap_ev", 0.0))
+    if gap_ev > 0.0 and gap_ev <= float(max_omega_ev):
+        ax.axvline(gap_ev, color="#009E73", linestyle="--", linewidth=1.2, label=f"$E_g = {gap_ev:.2f}$ eV")
+
+    ax.set_xlim(0.0, float(max_omega_ev))
+    ax.set_ylim(bottom=0.0)
+    ax.set_xlabel(r"Loss energy $\omega$ (eV)")
+    ax.set_ylabel(r"$\mathrm{Im}[-1/\varepsilon(\omega)]$")
+    ax.set_title(title or f"Optical ELF: {getattr(elf_data, 'name', 'Material')}")
+    ax.legend(loc="upper right", fontsize=7.8, frameon=True, facecolor="white", edgecolor="#E2E8F0")
+
+    if save_path is not None:
+        out = pathlib.Path(save_path)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(out, dpi=200, bbox_inches="tight", pad_inches=0.06, facecolor="#FFFFFF")
+
+    if show and _effective_show(enabled):
+        plt.show()
+    elif not show:
+        plt.close(fig)
+    return fig, ax
+
+
 __all__ = [
     "disable",
     "disabled",
@@ -1711,7 +1838,9 @@ __all__ = [
     "is_enabled",
     "plot_bo_result",
     "plot_cluster",
+    "plot_elf",
     "plot_potentials",
+    "plot_self_energy",
     "plot_tmatrix",
     "render_cluster_image",
     "reset",

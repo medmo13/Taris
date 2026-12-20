@@ -890,6 +890,16 @@ MuffinTinModel build_muffintin_model_ex(
     }
 
     /* 4. Symmetry-equivalent prototype deduplication by (species, sorted neighbor-shell distances & Z) */
+    model.site_z.resize(nat, 0);
+    model.site_x_bohr.resize(nat, 0.0);
+    model.site_y_bohr.resize(nat, 0.0);
+    model.site_z_bohr.resize(nat, 0.0);
+    for (size_t i = 0; i < nat; ++i) {
+        model.site_z[i] = sites[i].z;
+        model.site_x_bohr[i] = sites[i].x_bohr;
+        model.site_y_bohr[i] = sites[i].y_bohr;
+        model.site_z_bohr[i] = sites[i].z_bohr;
+    }
     std::vector<int> proto_rep_site;
     model.atom_to_proto.resize(nat, 0);
 
@@ -1005,6 +1015,10 @@ MuffinTinModel build_muffintin_model_ex(
         pot.species_index = sp_idx;
         pot.r_mt_bohr = r_mt_site[rep];
         pot.r_ws_bohr = r_ws_site[rep];
+        if (mt_mode == 3 /* NormanCharge */ && pot.z > 0 && real_nn_dist[rep] < 1e8) {
+            /* Expand WS cutoff before Step 5 so CPU and GPU superpose rho_rad to the same radius */
+            pot.r_ws_bohr = std::max(pot.r_ws_bohr, 0.90 * real_nn_dist[rep] + 0.6);
+        }
         pot.r = at_self.r;
         pot.rho_rad = at_self.rho_rad;
         pot.v_coul_ry = at_self.v_coul_ry;
@@ -1298,6 +1312,87 @@ MuffinTinModel build_muffintin_model_ex(
                     }
                 }
             }
+        }
+    }
+
+    /* Opt-in charge-proportional Norman radii (mt_mode == 3 / TARIS_MT_NORMAN_CHARGE).
+     * Leaves mt_mode == 0, 1, 2 bit-for-bit untouched. Strictly permutation-invariant
+     * via min over all real neighbors and matched CPU/GPU radial cutoffs. */
+    if (mt_mode == 3 /* NormanCharge */) {
+        std::vector<double> r_norman(n_proto, 2.5);
+        for (size_t pid = 0; pid < n_proto; ++pid) {
+            const auto& pot = model.prototypes[pid];
+            if (pot.z <= 0 || pot.r.size() < 2) {
+                r_norman[pid] = pot.r_mt_bohr;
+                continue;
+            }
+            const double target_q = static_cast<double>(pot.z);
+            const double r_max_hi = pot.r.back();
+            double q_acc = 0.0;
+            double rn = std::clamp(pot.r_mt_bohr, 0.5 * pot.r_mt_bohr, r_max_hi);
+            bool found = false;
+            for (size_t k = 0; k + 1 < pot.r.size(); ++k) {
+                const double r0 = pot.r[k];
+                const double r1 = pot.r[k + 1];
+                if (r0 <= 0.0 || r1 <= r0) continue;
+                const double du = std::log(r1 / r0);
+                const double g0 = pot.rho_rad[k] * r0;
+                const double g1 = pot.rho_rad[k + 1] * r1;
+                const double dq = 0.5 * (g0 + g1) * du;
+                if (q_acc + dq >= target_q && dq > 1e-30) {
+                    const double frac = std::clamp((target_q - q_acc) / dq, 0.0, 1.0);
+                    rn = r0 * std::exp(frac * du);
+                    found = true;
+                    break;
+                }
+                q_acc += dq;
+            }
+            if (!found) rn = r_max_hi;
+            r_norman[pid] = std::clamp(rn, 0.5 * pot.r_mt_bohr, r_max_hi);
+        }
+
+        for (size_t i = 0; i < nat; ++i) {
+            if (sites[i].z <= 0) continue;
+            if (sites[i].r_mt_override_bohr > 0.0) continue;
+            if (sites[i].z == 1 && hydrogen_radius_bohr > 0.0) continue;
+            if (n_real <= 1 || real_nn_dist[i] >= 1e8) continue;
+            const double rn_i = std::max(1e-6, r_norman[static_cast<size_t>(model.atom_to_proto[i])]);
+            const double* drow = dist.data() + i * nat;
+            double r_touch = 1e9;
+            for (size_t j = 0; j < nat; ++j) {
+                if (j == i || sites[j].z <= 0) continue;
+                const double d = drow[j];
+                if (d <= 1e-8) continue;
+                const double rn_j = r_norman[static_cast<size_t>(model.atom_to_proto[j])];
+                r_touch = std::min(r_touch, d / (1.0 + rn_j / rn_i));
+            }
+            r_touch = std::clamp(r_touch, 0.25 * real_nn_dist[i], 0.75 * real_nn_dist[i]);
+            const double eff_ov = resolve_eff_overlap(i, r_touch, real_nn_dist[i]);
+            r_mt_site[i] = r_touch * (1.0 + eff_ov);
+            r_ws_site[i] = std::max(r_mt_site[i] * 1.05, rn_i);
+        }
+
+        for (size_t i = 0; i < nat; ++i) {
+            if (sites[i].z != 0 || sites[i].r_mt_override_bohr > 0.0) continue;
+            double r_touch_es = 1e9;
+            for (size_t j = 0; j < nat; ++j) {
+                if (i == j) continue;
+                const double d = dist[i * nat + j];
+                if (sites[j].z > 0) r_touch_es = std::min(r_touch_es, d - r_mt_site[j]);
+                else r_touch_es = std::min(r_touch_es, 0.5 * d);
+            }
+            if (r_touch_es > 1e8) r_touch_es = 2.0;
+            r_touch_es = std::clamp(r_touch_es, 0.25, 4.5);
+            const double eff_ov = resolve_eff_overlap(i, r_touch_es, 2.0 * r_touch_es);
+            r_mt_site[i] = r_touch_es * (1.0 + eff_ov);
+            r_ws_site[i] = r_mt_site[i] * 1.08;
+        }
+
+        for (size_t pid = 0; pid < n_proto; ++pid) {
+            const size_t rep = static_cast<size_t>(proto_rep_site[pid]);
+            auto& pot = model.prototypes[pid];
+            pot.r_mt_bohr = r_mt_site[rep];
+            pot.r_ws_bohr = std::min(r_ws_site[rep], pot.r.back());
         }
     }
 

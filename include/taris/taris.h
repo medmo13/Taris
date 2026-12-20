@@ -192,7 +192,10 @@ enum taris_xc_e {
     TARIS_XC_DIRAC_HARA_REAL = 1,
     TARIS_XC_HEDIN_LUNDQVIST_REAL = 2,
     TARIS_XC_DIRAC_HARA_COMPLEX = 3,
-    TARIS_XC_HEDIN_LUNDQVIST_COMPLEX = 4
+    TARIS_XC_HEDIN_LUNDQVIST_COMPLEX = 4,
+    TARIS_XC_MPSE_COMPLEX = 5,
+    TARIS_XC_MPSE_REAL = 6,
+    TARIS_XC_PENN_COMPLEX = 7
 };
 
 /**
@@ -502,7 +505,8 @@ taris_tmat_t* taris_compute_tmatrix_imfp(
 enum taris_mt_mode_e {
     TARIS_MT_NORMAN = 0,
     TARIS_MT_TOUCHING = 1,
-    TARIS_MT_AFOLP = 2
+    TARIS_MT_AFOLP = 2,
+    TARIS_MT_NORMAN_CHARGE = 3
 };
 
 taris_mt_t* taris_build_muffintin_v2(
@@ -655,6 +659,195 @@ typedef struct taris_tmat_device_view_s {
 int taris_tmatrix_get_device_ptrs(
     const taris_tmat_t* tm,
     taris_tmat_device_view_t* out_view);
+
+/* =========================================================================
+ * Many-Pole GW (MPSE), Optical ELF & Self-Energy API (additive, v0.2.0)
+ * All quantities in the C23 ABI use strictly atomic units (Ry, Bohr).
+ * taris_mt_t remains strictly immutable and thread-safe.
+ * ========================================================================= */
+
+typedef struct taris_poles_s taris_poles_t;
+
+enum taris_dispersion_e {
+    TARIS_DISP_LUNDQVIST = 0,
+    TARIS_DISP_QUADRATIC = 1,
+    TARIS_DISP_PENN_SPA = 2,
+    TARIS_DISP_PENN_FPA = 3
+};
+
+enum taris_mpse_scaling_e {
+    TARIS_MPSE_SCALE_KAS_SHIFT = 0,
+    TARIS_MPSE_SCALE_UNIFORM = 1
+};
+
+enum taris_mpse_eval_e {
+    TARIS_MPSE_EVAL_CHEB = 0,
+    TARIS_MPSE_EVAL_ANALYTIC = 1
+};
+
+enum taris_elf_fit_e {
+    TARIS_ELF_FIT_KAS_EQUAL_AREA = 0,
+    TARIS_ELF_FIT_NNLS_LORENTZ = 1
+};
+
+typedef struct taris_mpse_config_s {
+    size_t struct_size;            /* sizeof(taris_mpse_config_t) */
+    int dispersion_mode;           /* enum taris_dispersion_e */
+    int scaling_mode;              /* enum taris_mpse_scaling_e */
+    int eval_mode;                 /* enum taris_mpse_eval_e */
+    int onshell_dyson;             /* 0 = on-shell k(E), 1 = self-consistent Dyson */
+    double rs_empty_cutoff_bohr;   /* dilute cutoff radius (default 30.0 Bohr) */
+    double cheb_tol_ry;            /* adaptive 1D Chebyshev target tol (default 1e-12) */
+    double atomic_density_bohr3;   /* <= 0 means auto (Voronoi / STP table) */
+} taris_mpse_config_t;
+
+void taris_mpse_config_default(taris_mpse_config_t* out_cfg);
+
+typedef struct taris_poles_diagnostics_s {
+    size_t n_poles;
+    double omega_p_ref_ry;
+    double rs_ref_bohr;
+    double gap_ry;
+    double f_sum_ratio;
+    double kk_ps_sum;
+    double bethe_mean_exc_ry;
+    double elf_l2_rel_err;
+} taris_poles_diagnostics_t;
+
+typedef struct taris_tmat_options_s {
+    size_t struct_size;            /* sizeof(taris_tmat_options_t) */
+    int rel_mode;
+    int lmax_mode;
+    int imposed_lmax;
+    int max_tl;
+    double tl_threshold;
+    double gamma_ry;
+    double v0_shift_ry;
+    const double* imfp_override_bohr; /* nullable, length n_energies */
+    int real_phases_only;
+    int l_promote_cutoff;
+    int backend;
+    int precision;
+    const taris_poles_t* poles_override;      /* nullable */
+    const taris_mpse_config_t* mpse_override; /* nullable */
+} taris_tmat_options_t;
+
+void taris_tmat_options_default(taris_tmat_options_t* out_opt);
+
+taris_poles_t* taris_poles_create(
+    size_t n_poles,
+    const double* omega_ry,
+    const double* gamma_ry,
+    const double* weight,
+    double omega_p_ref_ry,
+    double gap_ry,
+    int* out_err);
+
+taris_poles_t* taris_poles_fit_elf(
+    size_t n_grid,
+    const double* omega_ry,
+    const double* elf,
+    double omega_p_ref_ry,
+    double gap_ry,
+    size_t n_poles,
+    int fit_method,
+    int broaden_poles,
+    double min_gamma_ry,
+    int enforce_fsum,
+    taris_poles_diagnostics_t* out_diag,
+    int* out_err);
+
+taris_poles_t* taris_poles_auto_from_mt(
+    const taris_mt_t* mt,
+    double atomic_density_bohr3,
+    double gap_ry,
+    size_t n_poles,
+    taris_poles_diagnostics_t* out_diag,
+    int* out_err);
+
+void taris_poles_free(taris_poles_t* poles);
+
+int taris_poles_get_diagnostics(
+    const taris_poles_t* poles,
+    taris_poles_diagnostics_t* out_diag);
+
+int taris_poles_unpack(
+    const taris_poles_t* poles,
+    size_t max_n,
+    double* out_omega_ry,
+    double* out_gamma_ry,
+    double* out_weight,
+    double* out_omega_p_ref_ry,
+    double* out_gap_ry);
+
+int taris_se_eval_batch(
+    const taris_poles_t* poles,
+    const taris_mpse_config_t* cfg,
+    double rs_bohr,
+    double v_cons_ry,
+    double ef_tr_ry,
+    double v0_shift_ry,
+    int rel_mode,
+    size_t n_energies,
+    const double* energies_ry,
+    double* out_re_sigma_ry,
+    double* out_im_sigma_mag_ry,
+    double* out_lambda_bohr,
+    double* out_k_tilde_re_bohr,
+    double* out_k_tilde_im_bohr,
+    double* out_v0_snell_ry,
+    double* out_z_qp,
+    double* out_pole_re_ry,
+    double* out_pole_im_mag_ry);
+
+int taris_se_eval_offshell_ry(
+    const taris_poles_t* poles,
+    const taris_mpse_config_t* cfg,
+    double rs_bohr,
+    double k_bohr,
+    size_t n_energies,
+    const double* e_tot_ry,
+    double* out_re_sigma_ry,
+    double* out_im_sigma_mag_ry);
+
+int taris_mt_query_self_energy(
+    const taris_mt_t* mt,
+    const taris_poles_t* poles_override,
+    const taris_mpse_config_t* mpse_override,
+    int rel_mode,
+    double gamma_ry,
+    double v0_shift_ry,
+    size_t n_energies,
+    const double* energies_ry,
+    double* out_re_sigma_ry,
+    double* out_im_sigma_mag_ry,
+    double* out_lambda_bohr,
+    double* out_k_tilde_re_bohr,
+    double* out_k_tilde_im_bohr,
+    double* out_v0_snell_ry,
+    double* out_z_qp,
+    double* out_pole_re_ry,
+    double* out_pole_im_mag_ry);
+
+int taris_mt_eval_proto_potential_v2(
+    const taris_mt_t* mt,
+    size_t proto_idx,
+    double e_kin_ry,
+    double gamma_ry,
+    const taris_poles_t* poles_override,
+    const taris_mpse_config_t* mpse_override,
+    double* out_v_re_ry,
+    double* out_v_im_mag_ry,
+    double* out_v0_re_ry,
+    double* out_v0_im_mag_ry);
+
+taris_tmat_t* taris_compute_tmatrix_v3(
+    const taris_mt_t* mt,
+    size_t n_energies,
+    const double* energies_ry,
+    const taris_tmat_options_t* opts,
+    taris_telemetry_t* out_tel,
+    int* out_err);
 
 #ifdef __cplusplus
 }

@@ -2,6 +2,7 @@
 #include "taris/atomic.hpp"
 #include "taris/continuum.hpp"
 #include "taris/gpu.hpp"
+#include "taris/mpse.hpp"
 #include "taris/muffintin.hpp"
 #include "taris/radial_integrals.hpp"
 
@@ -18,6 +19,15 @@ struct taris_atom_s {
 
 struct taris_mt_s {
     taris::mt::MuffinTinModel model;
+    mutable std::once_flag auto_poles_once;
+    mutable taris::mpse::PoleSet auto_poles_cache;
+    mutable int auto_poles_err = 0;
+
+    explicit taris_mt_s(taris::mt::MuffinTinModel&& m) : model(std::move(m)) {}
+};
+
+struct taris_poles_s {
+    taris::mpse::PoleSet poles;
 };
 
 struct taris_tmat_s {
@@ -356,8 +366,8 @@ taris_mt_t* taris_build_muffintin_v2(
         sites[i].r_mt_override_bohr = r_mt_override ? r_mt_override[i] : 0.0;
         sites[i].overlap_override = overlap_override ? overlap_override[i] : -1.0;
     }
-    if (xc_mode < 0 || xc_mode > 4 ||
-        mt_mode < 0 || mt_mode > 2 ||
+    if (xc_mode < 0 || xc_mode > 7 ||
+        mt_mode < 0 || mt_mode > 3 ||
         backend < 0 || backend > 2 ||
         precision < 0 || precision > 3) {
         if (out_err) *out_err = 1;
@@ -390,7 +400,7 @@ taris_mt_t* taris_build_muffintin_v2(
         out_tel->mt_gpu_ms = gpu_ms;
         out_tel->peak_vram_mb = peak_vram_mb;
     }
-    auto* handle = new (std::nothrow) taris_mt_t{std::move(model)};
+    auto* handle = new (std::nothrow) taris_mt_t(std::move(model));
     if (!handle && out_err) *out_err = -1;
     return handle;
 }
@@ -448,35 +458,9 @@ int taris_mt_eval_proto_potential(
     double* out_v_im_mag_ry,
     double* out_v0_re_ry,
     double* out_v0_im_mag_ry) {
-    if (!mt || proto_idx >= mt->model.prototypes.size() || !out_v_re_ry || !out_v_im_mag_ry) {
-        return 1;
-    }
-    constexpr double kPi = 3.14159265358979323846;
-    const auto& proto = mt->model.prototypes[proto_idx];
-    const double gamma = std::max(0.0, gamma_ry);
-    const size_t nr = proto.r.size();
-
-    for (size_t i = 0; i < nr; ++i) {
-        const double ri = proto.r[i];
-        const double rho_i = std::max(1e-30, proto.rho_rad[i] / (4.0 * kPi * ri * ri));
-        const double rs_i = std::cbrt(3.0 / (4.0 * kPi * rho_i));
-        double vxc_re = 0.0, vxc_im = 0.0;
-        taris::mt::eval_exchange_correlation(
-            mt->model.xc, rs_i, e_kin_ry, mt->model.alpha_xalpha, &vxc_re, &vxc_im);
-        out_v_re_ry[i] = proto.v_coul_ry[i] + vxc_re;
-        out_v_im_mag_ry[i] = gamma + vxc_im;
-    }
-
-    double v0_re_xc = 0.0, v0_im_xc = 0.0;
-    taris::mt::eval_exchange_correlation(
-        mt->model.xc, mt->model.rs_int, e_kin_ry, mt->model.alpha_xalpha, &v0_re_xc, &v0_im_xc);
-    double vx_static = 0.0;
-    taris::mt::eval_exchange_correlation(
-        taris::mt::XcType::XAlphaReal, mt->model.rs_int, 0.0, mt->model.alpha_xalpha, &vx_static, nullptr);
-
-    if (out_v0_re_ry) *out_v0_re_ry = (mt->model.v_cons_ry - vx_static) + v0_re_xc;
-    if (out_v0_im_mag_ry) *out_v0_im_mag_ry = gamma + v0_im_xc;
-    return 0;
+    return taris_mt_eval_proto_potential_v2(
+        mt, proto_idx, e_kin_ry, gamma_ry, nullptr, nullptr,
+        out_v_re_ry, out_v_im_mag_ry, out_v0_re_ry, out_v0_im_mag_ry);
 }
 
 taris_tmat_t* taris_compute_tmatrix(
@@ -940,6 +924,518 @@ int taris_tmatrix_get_device_ptrs(
     *out_view = taris_tmat_device_view_t{};
     std::lock_guard<std::mutex> lock(tm->device_mtx);
     return taris::gpu::get_tmatrix_device_ptrs(tm->sol, tm->device_cache, out_view);
+}
+
+/* =========================================================================
+ * v0.2.0 Many-Pole GW (MPSE), Optical ELF & Self-Energy C23 ABI
+ * ========================================================================= */
+
+namespace {
+
+int parse_mpse_config(const taris_mpse_config_t* in, taris::mpse::MpseConfig& out, int xc_hint = -1) {
+    out = taris::mpse::MpseConfig{};
+    if (xc_hint == TARIS_XC_PENN_COMPLEX) {
+        out.dispersion = taris::mpse::DispersionMode::PennFpa;
+    }
+    if (!in) return 0;
+    if (in->struct_size < sizeof(taris_mpse_config_t)) return 1;
+    if (in->dispersion_mode < 0 || in->dispersion_mode > 3) return 1;
+    if (in->scaling_mode < 0 || in->scaling_mode > 1) return 1;
+    if (in->eval_mode < 0 || in->eval_mode > 1) return 1;
+    if (!std::isfinite(in->rs_empty_cutoff_bohr) || in->rs_empty_cutoff_bohr <= 0.0) return 1;
+    if (!std::isfinite(in->cheb_tol_ry) || in->cheb_tol_ry <= 0.0) return 1;
+    if (!std::isfinite(in->atomic_density_bohr3)) return 1;
+    if (xc_hint == TARIS_XC_PENN_COMPLEX && in->dispersion_mode != TARIS_DISP_PENN_FPA) {
+        return 1;
+    }
+    out.dispersion = static_cast<taris::mpse::DispersionMode>(in->dispersion_mode);
+    out.scaling = static_cast<taris::mpse::ScalingMode>(in->scaling_mode);
+    out.eval_mode = static_cast<taris::mpse::EvalMode>(in->eval_mode);
+    out.onshell_dyson = (in->onshell_dyson != 0);
+    out.rs_empty_cutoff_bohr = in->rs_empty_cutoff_bohr;
+    out.cheb_tol_ry = in->cheb_tol_ry;
+    out.atomic_density_bohr3 = in->atomic_density_bohr3;
+    return 0;
+}
+
+const taris::mpse::PoleSet* get_or_build_mt_auto_poles(const taris_mt_t* mt, int* out_err) {
+    if (!mt) {
+        if (out_err) *out_err = 1;
+        return nullptr;
+    }
+    std::call_once(mt->auto_poles_once, [&]() {
+        mt->auto_poles_err = taris::mpse::build_auto_poles_from_mt(
+            mt->model, 0.0, 0.0, 16, mt->auto_poles_cache);
+    });
+    if (out_err) *out_err = mt->auto_poles_err;
+    return (mt->auto_poles_err == 0) ? &mt->auto_poles_cache : nullptr;
+}
+
+void fill_diag(const taris::mpse::MpseDiagnostics& d, taris_poles_diagnostics_t* out) {
+    if (!out) return;
+    out->n_poles = d.n_poles;
+    out->omega_p_ref_ry = d.omega_p_ref_ry;
+    out->rs_ref_bohr = d.rs_ref_bohr;
+    out->gap_ry = d.gap_ry;
+    out->f_sum_ratio = d.f_sum_ratio;
+    out->kk_ps_sum = d.kk_ps_sum;
+    out->bethe_mean_exc_ry = d.bethe_mean_exc_ry;
+    out->elf_l2_rel_err = d.elf_l2_rel_err;
+}
+
+}  // namespace
+
+void taris_mpse_config_default(taris_mpse_config_t* out_cfg) {
+    if (!out_cfg) return;
+    out_cfg->struct_size = sizeof(taris_mpse_config_t);
+    out_cfg->dispersion_mode = TARIS_DISP_LUNDQVIST;
+    out_cfg->scaling_mode = TARIS_MPSE_SCALE_KAS_SHIFT;
+    out_cfg->eval_mode = TARIS_MPSE_EVAL_CHEB;
+    out_cfg->onshell_dyson = 0;
+    out_cfg->rs_empty_cutoff_bohr = taris::mpse::kDefaultRsEmptyCutoff;
+    out_cfg->cheb_tol_ry = 1.0e-12;
+    out_cfg->atomic_density_bohr3 = 0.0;
+}
+
+void taris_tmat_options_default(taris_tmat_options_t* out_opt) {
+    if (!out_opt) return;
+    out_opt->struct_size = sizeof(taris_tmat_options_t);
+    out_opt->rel_mode = TARIS_REL_SR;
+    out_opt->lmax_mode = TARIS_LMAX_TRUE_KE;
+    out_opt->imposed_lmax = 15;
+    out_opt->max_tl = 40;
+    out_opt->tl_threshold = 1.0e-4;
+    out_opt->gamma_ry = 0.0;
+    out_opt->imfp_override_bohr = nullptr;
+    out_opt->v0_shift_ry = 0.0;
+    out_opt->real_phases_only = 0;
+    out_opt->l_promote_cutoff = 14;
+    out_opt->backend = TARIS_BACKEND_CPU;
+    out_opt->precision = TARIS_PREC_FP64;
+    out_opt->poles_override = nullptr;
+    out_opt->mpse_override = nullptr;
+}
+
+taris_poles_t* taris_poles_create(
+    size_t n_poles,
+    const double* omega_ry,
+    const double* gamma_ry,
+    const double* weight,
+    double omega_p_ref_ry,
+    double gap_ry,
+    int* out_err) {
+    taris::mpse::PoleSet ps{};
+    const int rc = taris::mpse::create_pole_set(
+        n_poles, omega_ry, gamma_ry, weight, omega_p_ref_ry, gap_ry, ps);
+    if (out_err) *out_err = rc;
+    if (rc != 0) return nullptr;
+    auto* h = new (std::nothrow) taris_poles_t{std::move(ps)};
+    if (!h && out_err) *out_err = -1;
+    return h;
+}
+
+taris_poles_t* taris_poles_fit_elf(
+    size_t n_grid,
+    const double* omega_ry,
+    const double* elf,
+    double omega_p_ref_ry,
+    double gap_ry,
+    size_t n_poles,
+    int fit_method,
+    int broaden_poles,
+    double min_gamma_ry,
+    int enforce_fsum,
+    taris_poles_diagnostics_t* out_diag,
+    int* out_err) {
+    if (fit_method < 0 || fit_method > 1) {
+        if (out_err) *out_err = 1;
+        return nullptr;
+    }
+    taris::mpse::PoleSet ps{};
+    const int rc = taris::mpse::fit_poles_from_elf(
+        n_grid, omega_ry, elf, omega_p_ref_ry, gap_ry, n_poles,
+        static_cast<taris::mpse::ElfFitMethod>(fit_method),
+        broaden_poles != 0, min_gamma_ry, enforce_fsum != 0, ps);
+    if (out_err) *out_err = rc;
+    if (rc != 0) return nullptr;
+    fill_diag(ps.diag, out_diag);
+    auto* h = new (std::nothrow) taris_poles_t{std::move(ps)};
+    if (!h && out_err) *out_err = -1;
+    return h;
+}
+
+taris_poles_t* taris_poles_auto_from_mt(
+    const taris_mt_t* mt,
+    double atomic_density_bohr3,
+    double gap_ry,
+    size_t n_poles,
+    taris_poles_diagnostics_t* out_diag,
+    int* out_err) {
+    if (!mt || !std::isfinite(atomic_density_bohr3) || !std::isfinite(gap_ry) || gap_ry < 0.0) {
+        if (out_err) *out_err = 1;
+        return nullptr;
+    }
+    taris::mpse::PoleSet ps{};
+    const int rc = taris::mpse::build_auto_poles_from_mt(
+        mt->model, atomic_density_bohr3, gap_ry, n_poles, ps);
+    if (out_err) *out_err = rc;
+    if (rc != 0) return nullptr;
+    fill_diag(ps.diag, out_diag);
+    auto* h = new (std::nothrow) taris_poles_t{std::move(ps)};
+    if (!h && out_err) *out_err = -1;
+    return h;
+}
+
+void taris_poles_free(taris_poles_t* poles) {
+    delete poles;
+}
+
+int taris_poles_get_diagnostics(
+    const taris_poles_t* poles,
+    taris_poles_diagnostics_t* out_diag) {
+    if (!poles || !out_diag) return 1;
+    fill_diag(poles->poles.diag, out_diag);
+    return 0;
+}
+
+int taris_poles_unpack(
+    const taris_poles_t* poles,
+    size_t max_n,
+    double* out_omega_ry,
+    double* out_gamma_ry,
+    double* out_weight,
+    double* out_omega_p_ref_ry,
+    double* out_gap_ry) {
+    if (!poles) return 1;
+    const auto& p = poles->poles;
+    const size_t n = p.omega_ry.size();
+    if ((out_omega_ry || out_gamma_ry || out_weight) && max_n < n) return 1;
+    if (out_omega_ry) std::copy(p.omega_ry.begin(), p.omega_ry.end(), out_omega_ry);
+    if (out_gamma_ry) std::copy(p.gamma_ry.begin(), p.gamma_ry.end(), out_gamma_ry);
+    if (out_weight) std::copy(p.weight.begin(), p.weight.end(), out_weight);
+    if (out_omega_p_ref_ry) *out_omega_p_ref_ry = p.omega_p_ref_ry;
+    if (out_gap_ry) *out_gap_ry = p.gap_ry;
+    return 0;
+}
+
+int taris_se_eval_batch(
+    const taris_poles_t* poles,
+    const taris_mpse_config_t* cfg,
+    double rs_bohr,
+    double v_cons_ry,
+    double ef_tr_ry,
+    double v0_shift_ry,
+    int rel_mode,
+    size_t n_energies,
+    const double* energies_ry,
+    double* out_re_sigma_ry,
+    double* out_im_sigma_mag_ry,
+    double* out_lambda_bohr,
+    double* out_k_tilde_re_bohr,
+    double* out_k_tilde_im_bohr,
+    double* out_v0_snell_ry,
+    double* out_z_qp,
+    double* out_pole_re_ry,
+    double* out_pole_im_mag_ry) {
+    if (!poles || n_energies == 0 || !energies_ry) return 1;
+    if (rel_mode < 0 || rel_mode > 2) return 1;
+    if (!std::isfinite(rs_bohr) || rs_bohr <= 0.0 ||
+        !std::isfinite(v_cons_ry) || !std::isfinite(ef_tr_ry) || !std::isfinite(v0_shift_ry)) {
+        return 1;
+    }
+    taris::mpse::MpseConfig mcfg{};
+    if (parse_mpse_config(cfg, mcfg) != 0) return 1;
+
+    double vx_static = 0.0;
+    taris::mt::eval_exchange_correlation(
+        taris::mt::XcType::XAlphaReal, rs_bohr, 0.0, 2.0 / 3.0, &vx_static, nullptr);
+
+    const size_t np = poles->poles.omega_ry.size();
+    const double c_au = TARIS_SPEED_OF_LIGHT_AU;
+
+    for (size_t ie = 0; ie < n_energies; ++ie) {
+        const double e_kin = energies_ry[ie];
+        if (!std::isfinite(e_kin)) return 1;
+        double* pr = out_pole_re_ry ? (out_pole_re_ry + ie * np) : nullptr;
+        double* pi = out_pole_im_mag_ry ? (out_pole_im_mag_ry + ie * np) : nullptr;
+        const auto pt = taris::mpse::eval_mpse_point(
+            poles->poles, mcfg, rs_bohr, rs_bohr, e_kin, rel_mode, false, pr, pi);
+        const double v0_re = (v_cons_ry - vx_static) + pt.re_ry + v0_shift_ry;
+        const double e_tot = e_kin + ef_tr_ry;
+        const std::complex<double> de_ry(e_tot - v0_re, pt.im_mag_ry);
+        std::complex<double> k2 = de_ry;
+        if (rel_mode != TARIS_REL_NR) {
+            k2 = de_ry * (1.0 + 0.5 * de_ry / (2.0 * c_au * c_au));
+        }
+        std::complex<double> k = std::sqrt(k2);
+        if (k.imag() < 0.0) k = -k;
+
+        if (out_re_sigma_ry) out_re_sigma_ry[ie] = pt.re_ry;
+        if (out_im_sigma_mag_ry) out_im_sigma_mag_ry[ie] = pt.im_mag_ry;
+        if (out_k_tilde_re_bohr) out_k_tilde_re_bohr[ie] = k.real();
+        if (out_k_tilde_im_bohr) out_k_tilde_im_bohr[ie] = k.imag();
+        if (out_lambda_bohr) {
+            out_lambda_bohr[ie] = (k.imag() > 1e-30) ? (0.5 / k.imag()) : std::numeric_limits<double>::infinity();
+        }
+        if (out_v0_snell_ry) out_v0_snell_ry[ie] = -v0_re;
+        if (out_z_qp) out_z_qp[ie] = pt.z_qp;
+    }
+    return 0;
+}
+
+int taris_se_eval_offshell_ry(
+    const taris_poles_t* poles,
+    const taris_mpse_config_t* cfg,
+    double rs_bohr,
+    double k_bohr,
+    size_t n_energies,
+    const double* e_tot_ry,
+    double* out_re_sigma_ry,
+    double* out_im_sigma_mag_ry) {
+    if (!poles || n_energies == 0 || !e_tot_ry) return 1;
+    if (!std::isfinite(rs_bohr) || rs_bohr <= 0.0 || !std::isfinite(k_bohr) || k_bohr <= 0.0) return 1;
+    taris::mpse::MpseConfig mcfg{};
+    if (parse_mpse_config(cfg, mcfg) != 0) return 1;
+    for (size_t i = 0; i < n_energies; ++i) {
+        if (!std::isfinite(e_tot_ry[i])) return 1;
+        double re = 0.0, im = 0.0;
+        taris::mpse::eval_mpse_offshell(
+            poles->poles, mcfg, rs_bohr, rs_bohr, k_bohr, e_tot_ry[i],
+            out_re_sigma_ry ? &re : nullptr,
+            out_im_sigma_mag_ry ? &im : nullptr);
+        if (out_re_sigma_ry) out_re_sigma_ry[i] = re;
+        if (out_im_sigma_mag_ry) out_im_sigma_mag_ry[i] = im;
+    }
+    return 0;
+}
+
+int taris_mt_query_self_energy(
+    const taris_mt_t* mt,
+    const taris_poles_t* poles_override,
+    const taris_mpse_config_t* mpse_override,
+    int rel_mode,
+    double gamma_ry,
+    double v0_shift_ry,
+    size_t n_energies,
+    const double* energies_ry,
+    double* out_re_sigma_ry,
+    double* out_im_sigma_mag_ry,
+    double* out_lambda_bohr,
+    double* out_k_tilde_re_bohr,
+    double* out_k_tilde_im_bohr,
+    double* out_v0_snell_ry,
+    double* out_z_qp,
+    double* out_pole_re_ry,
+    double* out_pole_im_mag_ry) {
+    if (!mt || n_energies == 0 || !energies_ry || rel_mode < 0 || rel_mode > 2) return 1;
+    if (!std::isfinite(gamma_ry) || !std::isfinite(v0_shift_ry)) return 1;
+    const bool use_mpse =
+        (poles_override != nullptr) ||
+        (mt->model.xc >= taris::mt::XcType::MpseComplex);
+    taris::mpse::MpseConfig mcfg{};
+    if (parse_mpse_config(mpse_override, mcfg, static_cast<int>(mt->model.xc)) != 0) return 1;
+
+    const taris::mpse::PoleSet* ps = nullptr;
+    if (use_mpse) {
+        if (poles_override) {
+            ps = &poles_override->poles;
+        } else {
+            int perr = 0;
+            ps = get_or_build_mt_auto_poles(mt, &perr);
+            if (!ps) return perr ? perr : 3;
+        }
+    }
+
+    double vx_static = 0.0;
+    taris::mt::eval_exchange_correlation(
+        taris::mt::XcType::XAlphaReal, mt->model.rs_int, 0.0, mt->model.alpha_xalpha, &vx_static, nullptr);
+    const double g = std::max(0.0, gamma_ry);
+    const double c_au = TARIS_SPEED_OF_LIGHT_AU;
+    const bool real_only = (mt->model.xc == taris::mt::XcType::MpseReal);
+    const size_t np = ps ? ps->omega_ry.size() : 0;
+
+    for (size_t ie = 0; ie < n_energies; ++ie) {
+        const double e_kin = energies_ry[ie];
+        if (!std::isfinite(e_kin)) return 1;
+        double re_xc = 0.0, im_xc = 0.0, z_qp = 1.0;
+        if (ps) {
+            double* pr = out_pole_re_ry ? (out_pole_re_ry + ie * np) : nullptr;
+            double* pi = out_pole_im_mag_ry ? (out_pole_im_mag_ry + ie * np) : nullptr;
+            const auto pt = taris::mpse::eval_mpse_point(
+                *ps, mcfg, mt->model.rs_int, mt->model.rs_int, e_kin, rel_mode, real_only, pr, pi);
+            re_xc = pt.re_ry;
+            im_xc = pt.im_mag_ry;
+            z_qp = pt.z_qp;
+        } else {
+            taris::mt::eval_exchange_correlation(
+                mt->model.xc, mt->model.rs_int, e_kin, mt->model.alpha_xalpha, &re_xc, &im_xc);
+        }
+        const double im_tot = g + im_xc;
+        const double v0_re = (mt->model.v_cons_ry - vx_static) + re_xc + v0_shift_ry;
+        const double e_tot = e_kin + mt->model.ef_tr_ry;
+        const std::complex<double> de_ry(e_tot - v0_re, im_tot);
+        std::complex<double> k2 = de_ry;
+        if (rel_mode != TARIS_REL_NR) {
+            k2 = de_ry * (1.0 + 0.5 * de_ry / (2.0 * c_au * c_au));
+        }
+        std::complex<double> k = std::sqrt(k2);
+        if (k.imag() < 0.0) k = -k;
+
+        if (out_re_sigma_ry) out_re_sigma_ry[ie] = re_xc;
+        if (out_im_sigma_mag_ry) out_im_sigma_mag_ry[ie] = im_tot;
+        if (out_k_tilde_re_bohr) out_k_tilde_re_bohr[ie] = k.real();
+        if (out_k_tilde_im_bohr) out_k_tilde_im_bohr[ie] = k.imag();
+        if (out_lambda_bohr) {
+            out_lambda_bohr[ie] = (k.imag() > 1e-30) ? (0.5 / k.imag()) : std::numeric_limits<double>::infinity();
+        }
+        if (out_v0_snell_ry) out_v0_snell_ry[ie] = -v0_re;
+        if (out_z_qp) out_z_qp[ie] = z_qp;
+    }
+    return 0;
+}
+
+int taris_mt_eval_proto_potential_v2(
+    const taris_mt_t* mt,
+    size_t proto_idx,
+    double e_kin_ry,
+    double gamma_ry,
+    const taris_poles_t* poles_override,
+    const taris_mpse_config_t* mpse_override,
+    double* out_v_re_ry,
+    double* out_v_im_mag_ry,
+    double* out_v0_re_ry,
+    double* out_v0_im_mag_ry) {
+    if (!mt || proto_idx >= mt->model.prototypes.size() || !out_v_re_ry || !out_v_im_mag_ry) {
+        return 1;
+    }
+    if (!std::isfinite(e_kin_ry) || !std::isfinite(gamma_ry)) return 1;
+    constexpr double kPi = 3.14159265358979323846;
+    const auto& proto = mt->model.prototypes[proto_idx];
+    const double gamma = std::max(0.0, gamma_ry);
+    const size_t nr = proto.r.size();
+
+    const bool use_mpse =
+        (poles_override != nullptr) ||
+        (mt->model.xc >= taris::mt::XcType::MpseComplex);
+    taris::mpse::MpseConfig mcfg{};
+    if (parse_mpse_config(mpse_override, mcfg, static_cast<int>(mt->model.xc)) != 0) return 1;
+
+    const taris::mpse::PoleSet* ps = nullptr;
+    taris::mpse::MpseEnergyTable tbl{};
+    const bool real_only = (mt->model.xc == taris::mt::XcType::MpseReal);
+    if (use_mpse) {
+        if (poles_override) {
+            ps = &poles_override->poles;
+        } else {
+            int perr = 0;
+            ps = get_or_build_mt_auto_poles(mt, &perr);
+            if (!ps) return perr ? perr : 3;
+        }
+        double rs_min = 1e30, rs_max = 0.0;
+        for (size_t i = 0; i < nr; ++i) {
+            const double ri = proto.r[i];
+            const double rho_i = std::max(1e-30, proto.rho_rad[i] / (4.0 * kPi * ri * ri));
+            const double rs_i = std::cbrt(3.0 / (4.0 * kPi * rho_i));
+            rs_min = std::min(rs_min, rs_i);
+            rs_max = std::max(rs_max, rs_i);
+        }
+        tbl = taris::mpse::build_mpse_energy_table(
+            *ps, mcfg, mt->model.rs_int, e_kin_ry, rs_min, rs_max, TARIS_REL_SR, real_only);
+    }
+
+    for (size_t i = 0; i < nr; ++i) {
+        const double ri = proto.r[i];
+        const double rho_i = std::max(1e-30, proto.rho_rad[i] / (4.0 * kPi * ri * ri));
+        const double rs_i = std::cbrt(3.0 / (4.0 * kPi * rho_i));
+        double vxc_re = 0.0, vxc_im = 0.0;
+        if (ps) {
+            taris::mpse::eval_mpse_table_fast(tbl, rs_i, &vxc_re, &vxc_im);
+        } else {
+            taris::mt::eval_exchange_correlation(
+                mt->model.xc, rs_i, e_kin_ry, mt->model.alpha_xalpha, &vxc_re, &vxc_im);
+        }
+        out_v_re_ry[i] = proto.v_coul_ry[i] + vxc_re;
+        out_v_im_mag_ry[i] = gamma + vxc_im;
+    }
+
+    double v0_re_xc = 0.0, v0_im_xc = 0.0;
+    if (ps) {
+        const auto pt = taris::mpse::eval_mpse_point(
+            *ps, mcfg, mt->model.rs_int, mt->model.rs_int, e_kin_ry, TARIS_REL_SR, real_only);
+        v0_re_xc = pt.re_ry;
+        v0_im_xc = pt.im_mag_ry;
+    } else {
+        taris::mt::eval_exchange_correlation(
+            mt->model.xc, mt->model.rs_int, e_kin_ry, mt->model.alpha_xalpha, &v0_re_xc, &v0_im_xc);
+    }
+    double vx_static = 0.0;
+    taris::mt::eval_exchange_correlation(
+        taris::mt::XcType::XAlphaReal, mt->model.rs_int, 0.0, mt->model.alpha_xalpha, &vx_static, nullptr);
+
+    if (out_v0_re_ry) *out_v0_re_ry = (mt->model.v_cons_ry - vx_static) + v0_re_xc;
+    if (out_v0_im_mag_ry) *out_v0_im_mag_ry = gamma + v0_im_xc;
+    return 0;
+}
+
+taris_tmat_t* taris_compute_tmatrix_v3(
+    const taris_mt_t* mt,
+    size_t n_energies,
+    const double* energies_ry,
+    const taris_tmat_options_t* opts,
+    taris_telemetry_t* out_tel,
+    int* out_err) {
+    if (out_tel) std::memset(out_tel, 0, sizeof(*out_tel));
+    if (!mt || n_energies == 0 || !energies_ry || !opts ||
+        opts->struct_size < sizeof(taris_tmat_options_t) ||
+        opts->rel_mode < 0 || opts->rel_mode > 2 ||
+        opts->lmax_mode < 0 || opts->lmax_mode > 2 ||
+        opts->backend < 0 || opts->backend > 2 ||
+        opts->precision < 0 || opts->precision > 3) {
+        if (out_err) *out_err = 1;
+        return nullptr;
+    }
+    taris::mpse::MpseConfig mcfg{};
+    if (parse_mpse_config(opts->mpse_override, mcfg, static_cast<int>(mt->model.xc)) != 0) {
+        if (out_err) *out_err = 1;
+        return nullptr;
+    }
+
+    taris::cont::ContinuumOptions opt{};
+    opt.mode = static_cast<taris::cont::RelativisticMode>(opts->rel_mode);
+    opt.lmax_mode = static_cast<taris::cont::LmaxMode>(opts->lmax_mode);
+    opt.imposed_lmax = opts->imposed_lmax;
+    opt.max_tl = opts->max_tl;
+    opt.tl_threshold = opts->tl_threshold;
+    opt.gamma_ry = opts->gamma_ry;
+    if (opts->imfp_override_bohr) {
+        opt.imfp_override_bohr.assign(opts->imfp_override_bohr, opts->imfp_override_bohr + n_energies);
+    }
+    opt.v0_shift_ry = opts->v0_shift_ry;
+    opt.real_phases_only = (opts->real_phases_only != 0);
+    opt.l_promote_cutoff = opts->l_promote_cutoff;
+    opt.poles_override = opts->poles_override ? &opts->poles_override->poles : nullptr;
+    opt.mpse_override = opts->mpse_override ? &mcfg : nullptr;
+
+    std::vector<double> e_vec(energies_ry, energies_ry + n_energies);
+    int err = 0;
+    int be_used = 0, prec_used = opts->precision, promoted = 0;
+    double gpu_ms = 0.0, peak_vram_mb = 0.0, max_u = 0.0;
+    auto sol = taris::cont::compute_tmatrix_ex(
+        mt->model, e_vec, opt, opts->backend, opts->precision,
+        &be_used, &prec_used, &promoted, &gpu_ms, &peak_vram_mb, &max_u, &err);
+    if (out_err) *out_err = err;
+    if (err != 0) return nullptr;
+    if (out_tel) {
+        out_tel->backend_used = be_used;
+        out_tel->precision_used = prec_used;
+        out_tel->promoted_l_count = promoted;
+        out_tel->cont_gpu_ms = gpu_ms;
+        out_tel->peak_vram_mb = peak_vram_mb;
+        out_tel->max_unitarity_err = max_u;
+    }
+    auto* handle = new (std::nothrow) taris_tmat_t(std::move(sol));
+    if (!handle && out_err) *out_err = -1;
+    return handle;
 }
 
 }  // extern "C"

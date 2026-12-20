@@ -331,7 +331,9 @@ void eval_hl_real_and_imag(
     const double alpha_hl = std::cbrt(4.0 / (9.0 * kPi));
     const double sqrt3 = std::sqrt(3.0);
     const double ef = 1.0 / ((alpha_hl * rs) * (alpha_hl * rs));
-    const double xk = (e_above_ef_ry <= 0.0) ? 1.0 : std::sqrt(1.0 + e_above_ef_ry / ef);
+    const double eps = (e_above_ef_ry <= 0.0) ? 0.0 : (e_above_ef_ry / ef);
+    const double xk = (eps <= 0.0) ? 1.0 : std::sqrt(1.0 + eps);
+    const double xkm_safe = (eps <= 0.0) ? 0.0 : (eps / (xk + 1.0));
     const double wp2 = 4.0 * alpha_hl * rs / (3.0 * kPi);
     const double wp = std::sqrt(wp2);
     const double xk2 = xk * xk;
@@ -339,10 +341,10 @@ void eval_hl_real_and_imag(
     if (need_re) {
         const double eta2 = kEtaSmall * kEtaSmall;
         const double xkp = xk + 1.0;
-        const double xkm = xk - 1.0;
+        const double xkm = xkm_safe;
         const double xkpi = 1.0 / xkp;
         const double flg = std::log((xkp + eta2) / (std::max(1e-14, xkm) + eta2));
-        const double edxc = ((1.0 - xk2) / xk) * 0.5 * flg;
+        const double edxc = (-(xkm * xkp) / xk) * 0.5 * flg;
         const double vedx = 1.5 * wp2 * (1.0 + edxc);
 
         const HlKernelParams hp{wp2, xk, 0.5 * xk2, eta2};
@@ -528,6 +530,14 @@ void eval_exchange_correlation(
         }
         case XcType::HedinLundqvistComplex: {
             eval_hl_real_and_imag(rs_safe, e_above_ef_ry, true, true, &re, &im);
+            break;
+        }
+        case XcType::MpseComplex:
+        case XcType::MpseReal:
+        case XcType::PennComplex: {
+            /* Standalone pointwise fallback when called without a PoleSet handle:
+             * evaluates exact single-pole HL correlation at local r_s (real-only for MpseReal). */
+            eval_hl_real_and_imag(rs_safe, e_above_ef_ry, true, xc != XcType::MpseReal, &re, &im);
             break;
         }
     }

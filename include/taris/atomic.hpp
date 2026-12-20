@@ -43,6 +43,14 @@ int symbol_to_z(const char* symbol);
 const char* z_to_symbol(int z);
 
 /**
+ * Standard STP solid atomic volume Omega_0(Z) in Bohr^3 (Z = 1..103).
+ * Used as Tier-3 fallback in the geometry-accurate MPSE density estimator.
+ * For Carbon (Z = 6), returns diamond sp^3 volume (38.26 Bohr^3) by default;
+ * use standard_atomic_volume_bohr3(6, true) for sp^2 graphite (59.35 Bohr^3).
+ */
+double standard_atomic_volume_bohr3(int z, bool carbon_sp2 = false);
+
+/**
  * Build relativistic (n, l, kappa, occ) shell list for element Z (1..103),
  * optionally creating a fractional core hole (fraction in [0, 1], default 1.0)
  * with charge_relaxation (+fraction electron added to outermost valence shell)

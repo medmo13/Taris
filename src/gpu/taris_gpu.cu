@@ -1,4 +1,5 @@
 #include "taris/gpu.hpp"
+#include "taris/mpse.hpp"
 #include "taris/taris.h"
 
 #include <cublas_v2.h>
@@ -154,6 +155,39 @@ struct PinnedHostArena {
     }
 };
 
+/* Bounded 8-slot LRU device cache for MPSE per-energy 1D Chebyshev tables (<= 4 MiB VRAM cap) */
+struct DevMpseTable {
+    double e_above_ef_ry;
+    double rs_cut;
+    double u_min;
+    double u_max;
+    double dilute_re_corr_scale;
+    double dilute_im_scale;
+    int rel_mode;
+    int real_only;
+    int n_panels;
+    int pad0;
+    double u_edges[mpse::MpseEnergyTable::kMaxPanels + 1];
+    int deg_re[mpse::MpseEnergyTable::kMaxPanels];
+    int deg_im[mpse::MpseEnergyTable::kMaxPanels];
+    int sqrt_left[mpse::MpseEnergyTable::kMaxPanels];
+    int sqrt_right[mpse::MpseEnergyTable::kMaxPanels];
+    double c_re[mpse::MpseEnergyTable::kMaxPanels][mpse::MpseEnergyTable::kMaxDeg];
+    double c_im[mpse::MpseEnergyTable::kMaxPanels][mpse::MpseEnergyTable::kMaxDeg];
+};
+static_assert(sizeof(DevMpseTable) % sizeof(double) == 0, "DevMpseTable must be 8-byte aligned");
+
+constexpr size_t kMaxMpseCacheEntries = 8;
+constexpr size_t kMaxMpseCacheBytes = 4ULL * 1024ULL * 1024ULL;
+
+struct MpseCacheSlot {
+    uint64_t key = 0;
+    uint64_t last_used = 0;
+    size_t bytes = 0;
+    int n_e = 0;
+    DevMpseTable* d_tables = nullptr;
+};
+
 struct GpuContext {
     std::mutex mtx;
     bool initialized = false;
@@ -163,6 +197,91 @@ struct GpuContext {
     cudaEvent_t ev_stop = nullptr;
     DeviceArena d_arena;
     PinnedHostArena h_arena;
+    std::vector<MpseCacheSlot> mpse_cache;
+    size_t mpse_cache_bytes = 0;
+    uint64_t mpse_lru_tick = 0;
+
+    ~GpuContext() {
+        for (auto& s : mpse_cache) {
+            if (s.d_tables) cudaFree(s.d_tables);
+        }
+        mpse_cache.clear();
+        mpse_cache_bytes = 0;
+    }
+
+    DevMpseTable* find_mpse_cache(uint64_t key, int n_e) {
+        const uint64_t tick = ++mpse_lru_tick;
+        for (auto& slot : mpse_cache) {
+            if (slot.key == key && slot.d_tables != nullptr && slot.n_e == n_e) {
+                slot.last_used = tick;
+                return slot.d_tables;
+            }
+        }
+        return nullptr;
+    }
+
+    DevMpseTable* get_or_upload_mpse(
+        uint64_t key,
+        const std::vector<mpse::MpseEnergyTable>& host_tbls,
+        cudaStream_t s) {
+        const uint64_t tick = ++mpse_lru_tick;
+        for (auto& slot : mpse_cache) {
+            if (slot.key == key && slot.d_tables != nullptr &&
+                slot.n_e == static_cast<int>(host_tbls.size())) {
+                slot.last_used = tick;
+                return slot.d_tables;
+            }
+        }
+        const size_t need = host_tbls.size() * sizeof(DevMpseTable);
+        if (need == 0 || need > kMaxMpseCacheBytes) {
+            return nullptr;
+        }
+        while (!mpse_cache.empty() &&
+               (mpse_cache.size() >= kMaxMpseCacheEntries || mpse_cache_bytes + need > kMaxMpseCacheBytes)) {
+            size_t victim = 0;
+            for (size_t i = 1; i < mpse_cache.size(); ++i) {
+                if (mpse_cache[i].last_used < mpse_cache[victim].last_used) victim = i;
+            }
+            if (mpse_cache[victim].d_tables) cudaFree(mpse_cache[victim].d_tables);
+            mpse_cache_bytes -= mpse_cache[victim].bytes;
+            mpse_cache.erase(mpse_cache.begin() + static_cast<ptrdiff_t>(victim));
+        }
+        DevMpseTable* d_ptr = nullptr;
+        if (cudaMalloc(reinterpret_cast<void**>(&d_ptr), need) != cudaSuccess) {
+            return nullptr;
+        }
+        std::vector<DevMpseTable> packed(host_tbls.size());
+        for (size_t ie = 0; ie < host_tbls.size(); ++ie) {
+            const auto& src = host_tbls[ie];
+            auto& dst = packed[ie];
+            dst.e_above_ef_ry = src.e_above_ef_ry;
+            dst.rs_cut = src.rs_cut;
+            dst.u_min = src.u_min;
+            dst.u_max = src.u_max;
+            dst.dilute_re_corr_scale = src.dilute_re_corr_scale;
+            dst.dilute_im_scale = src.dilute_im_scale;
+            dst.rel_mode = src.rel_mode;
+            dst.real_only = src.real_only ? 1 : 0;
+            dst.n_panels = src.n_panels;
+            dst.pad0 = 0;
+            std::memcpy(dst.u_edges, src.u_edges, sizeof(dst.u_edges));
+            std::memcpy(dst.deg_re, src.deg_re, sizeof(dst.deg_re));
+            std::memcpy(dst.deg_im, src.deg_im, sizeof(dst.deg_im));
+            for (int p = 0; p < mpse::MpseEnergyTable::kMaxPanels; ++p) {
+                dst.sqrt_left[p] = src.sqrt_left[p] ? 1 : 0;
+                dst.sqrt_right[p] = src.sqrt_right[p] ? 1 : 0;
+            }
+            std::memcpy(dst.c_re, src.c_re, sizeof(dst.c_re));
+            std::memcpy(dst.c_im, src.c_im, sizeof(dst.c_im));
+        }
+        if (cudaMemcpyAsync(d_ptr, packed.data(), need, cudaMemcpyHostToDevice, s) != cudaSuccess) {
+            cudaFree(d_ptr);
+            return nullptr;
+        }
+        mpse_cache.push_back(MpseCacheSlot{key, tick, need, static_cast<int>(host_tbls.size()), d_ptr});
+        mpse_cache_bytes += need;
+        return d_ptr;
+    }
 
     bool ensure_init() {
         if (initialized) return true;
@@ -1055,6 +1174,133 @@ __global__ void eval_vopt_kernel(
     const double vim_ov = imfp_vim_ry ? imfp_vim_ry[ie] : -1.0;
     const double vre_val = proto_vcoul_ry[p_off] + static_cast<double>(vxc_re);
     const double vim_val = (vim_ov >= 0.0) ? vim_ov : static_cast<double>(gamma_ry + vxc_im);
+    if constexpr (WriteDbl) {
+        out_v_re_d[tid] = vre_val;
+        out_v_im_d[tid] = vim_val;
+    }
+    if constexpr (WriteFlt) {
+        out_v_re_f[tid] = static_cast<float>(vre_val);
+        out_v_im_f[tid] = static_cast<float>(vim_val);
+    }
+}
+
+__device__ inline double dev_cheb1d(const double* c, int n, double x) {
+    double b1 = 0.0, b2 = 0.0;
+    const double x2 = 2.0 * x;
+    for (int j = n - 1; j >= 1; --j) {
+        const double b0 = x2 * b1 - b2 + c[j];
+        b2 = b1;
+        b1 = b0;
+    }
+    return x * b1 - b2 + 0.5 * c[0];
+}
+
+__device__ inline double dev_eval_dh_ex_mpse(double rs_bohr, double e_above_ef_ry, int rel_mode) {
+    const double rs = fmax(rs_bohr, 1e-6);
+    const double alpha_hl = cbrt(4.0 / (9.0 * kPi));
+    const double k_f_inv = alpha_hl * rs;
+    const double ef = 1.0 / (k_f_inv * k_f_inv);
+    const double wp2 = (4.0 * alpha_hl * rs) / (3.0 * kPi);
+    const double e_pos = (e_above_ef_ry <= 0.0) ? 0.0 : e_above_ef_ry;
+    double eps = e_pos / ef;
+    if (rel_mode != 0 && e_pos > 0.0) {
+        constexpr double c2 = 137.035999084 * 137.035999084;
+        eps = (e_pos * (1.0 + e_pos / (4.0 * c2))) / ef;
+    }
+    const double xk = (eps <= 0.0) ? 1.0 : sqrt(1.0 + eps);
+    const double xkm = (eps <= 0.0) ? 0.0 : (eps / (xk + 1.0));
+    if (xkm <= 1e-15) return -1.5 * ef * wp2;
+    const double xkp = xk + 1.0;
+    const double edxc = -(xkm * xkp / (2.0 * xk)) * log(xkp / xkm);
+    return -1.5 * ef * wp2 * (1.0 + edxc);
+}
+
+/* Kernel 2A-MPSE: 2D CTA grid (proto_blocks, n_e) with __shared__ table broadcast!
+ * Evaluates O(1) in N_p with exact warp-coherent linear-in-density dilute decay. */
+template <bool WriteDbl, bool WriteFlt>
+__global__ void eval_vopt_mpse_kernel(
+    int n_proto,
+    int nr,
+    double gamma_ry,
+    const double* __restrict__ imfp_vim_ry,
+    const DevMpseTable* __restrict__ mpse_tables,
+    const int* __restrict__ proto_i_eval_max,
+    const double* __restrict__ proto_rs,
+    const double* __restrict__ proto_u_rs,
+    const double* __restrict__ proto_vcoul_ry,
+    double* __restrict__ out_v_re_d,
+    double* __restrict__ out_v_im_d,
+    float* __restrict__ out_v_re_f,
+    float* __restrict__ out_v_im_f) {
+    __shared__ DevMpseTable s_tbl;
+    const int ie = blockIdx.y;
+    const int n_words = static_cast<int>(sizeof(DevMpseTable) / sizeof(double));
+    const double* src_d = reinterpret_cast<const double*>(&mpse_tables[ie]);
+    double* dst_d = reinterpret_cast<double*>(&s_tbl);
+    for (int i = threadIdx.x; i < n_words; i += blockDim.x) {
+        dst_d[i] = src_d[i];
+    }
+    __syncthreads();
+
+    const int pk = blockIdx.x * blockDim.x + threadIdx.x;
+    const int total_pk = n_proto * nr;
+    if (pk >= total_pk) return;
+
+    const int k = pk % nr;
+    const int ip = pk / nr;
+    const int tid = ie * total_pk + pk;
+
+    if (k >= proto_i_eval_max[ip]) {
+        if constexpr (WriteDbl) {
+            out_v_re_d[tid] = 0.0;
+            out_v_im_d[tid] = 0.0;
+        }
+        if constexpr (WriteFlt) {
+            out_v_re_f[tid] = 0.0f;
+            out_v_im_f[tid] = 0.0f;
+        }
+        return;
+    }
+
+    const double rs_i = fmax(proto_rs[pk], 1e-6);
+    double vxc_re = 0.0;
+    double vxc_im = 0.0;
+    if (rs_i > s_tbl.rs_cut) {
+        const double ratio_r = s_tbl.rs_cut / rs_i;
+        const double ratio_n = ratio_r * ratio_r * ratio_r;
+        vxc_re = dev_eval_dh_ex_mpse(rs_i, s_tbl.e_above_ef_ry, s_tbl.rel_mode) +
+                 s_tbl.dilute_re_corr_scale * ratio_n;
+        vxc_im = s_tbl.real_only ? 0.0 : fmax(0.0, s_tbl.dilute_im_scale * ratio_n);
+    } else {
+        double u = proto_u_rs[pk];
+        if (u < s_tbl.u_min) u = s_tbl.u_min;
+        if (u > s_tbl.u_max) u = s_tbl.u_max;
+        int p = s_tbl.n_panels - 1;
+        for (int i = 0; i < s_tbl.n_panels; ++i) {
+            if (u <= s_tbl.u_edges[i + 1]) {
+                p = i;
+                break;
+            }
+        }
+        const double u0 = s_tbl.u_edges[p];
+        const double u1 = s_tbl.u_edges[p + 1];
+        const double inv = 1.0 / fmax(1e-30, u1 - u0);
+        double t = (u - u0) * inv;
+        if (s_tbl.sqrt_left[p]) {
+            t = sqrt(fmin(fmax(t, 0.0), 1.0));
+        } else if (s_tbl.sqrt_right[p]) {
+            t = 1.0 - sqrt(fmin(fmax((u1 - u) * inv, 0.0), 1.0));
+        } else {
+            t = fmin(fmax(t, 0.0), 1.0);
+        }
+        const double x = 2.0 * t - 1.0;
+        vxc_re = dev_cheb1d(s_tbl.c_re[p], s_tbl.deg_re[p], x);
+        vxc_im = s_tbl.real_only ? 0.0 : fmax(0.0, dev_cheb1d(s_tbl.c_im[p], s_tbl.deg_im[p], x));
+    }
+
+    const double vim_ov = imfp_vim_ry ? imfp_vim_ry[ie] : -1.0;
+    const double vre_val = proto_vcoul_ry[pk] + vxc_re;
+    const double vim_val = (vim_ov >= 0.0) ? vim_ov : (gamma_ry + vxc_im);
     if constexpr (WriteDbl) {
         out_v_re_d[tid] = vre_val;
         out_v_im_d[tid] = vim_val;
@@ -2629,6 +2875,28 @@ int compute_tmatrix_gpu(
     out_sol.v0_ry_per_energy.resize(static_cast<size_t>(n_e));
 
     /* 1. Compute per-energy v0_ry and k_eff on host in FP64 */
+    const bool use_mpse =
+        (opt.poles_override != nullptr) ||
+        (mt.xc == mt::XcType::MpseComplex) ||
+        (mt.xc == mt::XcType::MpseReal) ||
+        (mt.xc == mt::XcType::PennComplex);
+    const bool mpse_real_only = (mt.xc == mt::XcType::MpseReal);
+    mpse::PoleSet auto_poles{};
+    const mpse::PoleSet* active_poles = opt.poles_override;
+    mpse::MpseConfig active_mpse_cfg{};
+    if (opt.mpse_override) {
+        active_mpse_cfg = *opt.mpse_override;
+    } else if (mt.xc == mt::XcType::PennComplex) {
+        active_mpse_cfg.dispersion = mpse::DispersionMode::PennFpa;
+    }
+    if (use_mpse && !active_poles) {
+        if (mpse::build_auto_poles_from_mt(
+                mt, active_mpse_cfg.atomic_density_bohr3, 0.0, 16, auto_poles) != 0) {
+            return 3;
+        }
+        active_poles = &auto_poles;
+    }
+
     double vx_static = 0.0;
     mt::eval_exchange_correlation(mt::XcType::XAlphaReal, mt.rs_int, 0.0, mt.alpha_xalpha, &vx_static, nullptr);
     const double gamma = std::max(0.0, opt.gamma_ry);
@@ -2640,7 +2908,15 @@ int compute_tmatrix_gpu(
 
     for (int ie = 0; ie < n_e; ++ie) {
         double v0_re_xc = 0.0, v0_im_xc = 0.0;
-        mt::eval_exchange_correlation(mt.xc, mt.rs_int, energies_ry[ie], mt.alpha_xalpha, &v0_re_xc, &v0_im_xc);
+        if (use_mpse) {
+            const auto pt = mpse::eval_mpse_point(
+                *active_poles, active_mpse_cfg, mt.rs_int, mt.rs_int,
+                energies_ry[ie], static_cast<int>(opt.mode), mpse_real_only);
+            v0_re_xc = pt.re_ry;
+            v0_im_xc = pt.im_mag_ry;
+        } else {
+            mt::eval_exchange_correlation(mt.xc, mt.rs_int, energies_ry[ie], mt.alpha_xalpha, &v0_re_xc, &v0_im_xc);
+        }
         const double v0_re_val = (mt.v_cons_ry - vx_static) + v0_re_xc + opt.v0_shift_ry;
         const double e_tot_val = energies_ry[ie] + mt.ef_tr_ry;
         double vim_total = gamma + v0_im_xc;
@@ -2765,13 +3041,16 @@ int compute_tmatrix_gpu(
     const bool need_dbl_pot = (precision == 0) || (promoted_l_count > 0);
     const bool need_flt_pot = (precision != 0);
 
-    /* Optional HL energy table built in parallel on host */
+    /* Optional HL or MPSE energy table built in parallel on host */
     const bool use_hl_tbl =
-        (mt.xc == mt::XcType::HedinLundqvistReal || mt.xc == mt::XcType::HedinLundqvistComplex);
+        !use_mpse && (mt.xc == mt::XcType::HedinLundqvistReal || mt.xc == mt::XcType::HedinLundqvistComplex);
     constexpr int kHlK = mt::HlEnergyTable::kMaxCoeffs;
     std::vector<double> h_hl_meta, h_hl_coeffs;
     std::vector<int> h_hl_n;
-    if (use_hl_tbl) {
+    std::vector<mpse::MpseEnergyTable> h_mpse_tbls;
+    DevMpseTable* d_mpse_cached = nullptr;
+    uint64_t mpse_cache_key = 0;
+    if (use_mpse || use_hl_tbl) {
         double rs_min = 1e30, rs_max = 0.0;
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static) reduction(min : rs_min) reduction(max : rs_max) if(n_p >= 16)
@@ -2787,7 +3066,17 @@ int compute_tmatrix_gpu(
                 if (rs_i > rs_max) rs_max = rs_i;
             }
         }
-        if (rs_min <= rs_max && rs_max > 0.0) {
+        if (use_mpse && rs_min <= rs_max && rs_max > 0.0) {
+            mpse_cache_key = mpse::hash_mpse_key(
+                *active_poles, active_mpse_cfg, mt.rs_int, rs_min, rs_max,
+                static_cast<int>(opt.mode), mpse_real_only, energies_ry.size(), energies_ry.data());
+            d_mpse_cached = ctx.find_mpse_cache(mpse_cache_key, n_e);
+            if (!d_mpse_cached) {
+                h_mpse_tbls = mpse::build_mpse_energy_tables(
+                    *active_poles, active_mpse_cfg, mt.rs_int, energies_ry.data(),
+                    static_cast<size_t>(n_e), rs_min, rs_max, static_cast<int>(opt.mode), mpse_real_only);
+            }
+        } else if (use_hl_tbl && rs_min <= rs_max && rs_max > 0.0) {
             h_hl_meta.assign(static_cast<size_t>(n_e) * 8, 0.0);
             h_hl_coeffs.assign(static_cast<size_t>(n_e) * 2 * kHlK, 0.0);
             h_hl_n.assign(static_cast<size_t>(n_e) * 2, 0);
@@ -2927,18 +3216,44 @@ int compute_tmatrix_gpu(
 
     /* Stage 2A: Batched V_opt kernel */
     const size_t reuse_mark = ctx.d_arena.mark();
-    double* d_hl_meta = nullptr;
-    double* d_hl_coeffs = nullptr;
-    int* d_hl_n = nullptr;
-    if (!h_hl_meta.empty()) {
-        d_hl_meta = ctx.d_arena.alloc<double>(h_hl_meta.size());
-        d_hl_coeffs = ctx.d_arena.alloc<double>(h_hl_coeffs.size());
-        d_hl_n = ctx.d_arena.alloc<int>(h_hl_n.size());
-        stage_copy(d_hl_meta, h_hl_meta.data(), h_hl_meta.size());
-        stage_copy(d_hl_coeffs, h_hl_coeffs.data(), h_hl_coeffs.size());
-        stage_copy(d_hl_n, h_hl_n.data(), h_hl_n.size());
-    }
-    {
+    if (d_mpse_cached || !h_mpse_tbls.empty()) {
+        DevMpseTable* d_mpse_tbls =
+            d_mpse_cached ? d_mpse_cached : ctx.get_or_upload_mpse(mpse_cache_key, h_mpse_tbls, stream);
+        if (!d_mpse_tbls) {
+            return 92;
+        }
+        const int block = 256;
+        const int pk_total = n_p * nr;
+        const dim3 grid(static_cast<unsigned int>((pk_total + block - 1) / block),
+                        static_cast<unsigned int>(n_e));
+        if (precision == 0) {
+            eval_vopt_mpse_kernel<true, false><<<grid, block, 0, stream>>>(
+                n_p, nr, gamma, d_imfp_vim, d_mpse_tbls,
+                d_proto_ieval, d_proto_rs, d_proto_u_rs, d_proto_vcoul,
+                d_vre_d, d_vim_d, nullptr, nullptr);
+        } else if (need_dbl_pot) {
+            eval_vopt_mpse_kernel<true, true><<<grid, block, 0, stream>>>(
+                n_p, nr, gamma, d_imfp_vim, d_mpse_tbls,
+                d_proto_ieval, d_proto_rs, d_proto_u_rs, d_proto_vcoul,
+                d_vre_d, d_vim_d, d_vre_f, d_vim_f);
+        } else {
+            eval_vopt_mpse_kernel<false, true><<<grid, block, 0, stream>>>(
+                n_p, nr, gamma, d_imfp_vim, d_mpse_tbls,
+                d_proto_ieval, d_proto_rs, d_proto_u_rs, d_proto_vcoul,
+                nullptr, nullptr, d_vre_f, d_vim_f);
+        }
+    } else {
+        double* d_hl_meta = nullptr;
+        double* d_hl_coeffs = nullptr;
+        int* d_hl_n = nullptr;
+        if (!h_hl_meta.empty()) {
+            d_hl_meta = ctx.d_arena.alloc<double>(h_hl_meta.size());
+            d_hl_coeffs = ctx.d_arena.alloc<double>(h_hl_coeffs.size());
+            d_hl_n = ctx.d_arena.alloc<int>(h_hl_n.size());
+            stage_copy(d_hl_meta, h_hl_meta.data(), h_hl_meta.size());
+            stage_copy(d_hl_coeffs, h_hl_coeffs.data(), h_hl_coeffs.size());
+            stage_copy(d_hl_n, h_hl_n.data(), h_hl_n.size());
+        }
         const int block = 256;
         const int grid = static_cast<int>((n_pot + block - 1) / block);
         const int xc_i = static_cast<int>(mt.xc);

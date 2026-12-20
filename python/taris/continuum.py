@@ -5,13 +5,14 @@ from __future__ import annotations
 import ctypes
 from dataclasses import dataclass, field
 from enum import IntEnum
-from typing import Sequence
+from typing import Any, Mapping, Sequence
 
 import numpy as np
 
-from ._lib import C_TarisTelemetry, C_TarisTmatDeviceView, get_lib
+from ._lib import C_TarisMpseConfig, C_TarisTelemetry, C_TarisTmatDeviceView, C_TarisTmatOptions, get_lib
 from .constants import BOHR_TO_ANGSTROM, ANGSTROM_TO_BOHR, EV_TO_RY, RY_TO_EV
-from .muffintin import MuffinTinResult, parse_backend, parse_precision
+from .mpse import MpseConfig, PoleSet, normalize_mpse_config
+from .muffintin import MuffinTinResult, XcType, parse_backend, parse_precision
 
 
 class RelativisticMode(IntEnum):
@@ -313,6 +314,8 @@ def compute_tmatrix(
     v0_shift_ev: float = 0.0,
     real_phases_only: bool = False,
     l_promote_cutoff: int = 14,
+    poles: PoleSet | None = None,
+    mpse_config: MpseConfig | Mapping[str, Any] | None = None,
 ) -> TMatrixResult:
     """Compute complex scattering t-matrices in canonical e^{+ikr} convention (CPU OpenMP or CUDA sm_86)."""
     if not mt._handle:
@@ -333,27 +336,65 @@ def compute_tmatrix(
             raise ValueError(f"imfp_override_angstrom shape {imfp_a.shape} != energies shape {e_ev.shape}")
         imfp_bohr = np.ascontiguousarray(imfp_a * ANGSTROM_TO_BOHR, dtype=np.float64)
         imfp_ptr = imfp_bohr.ctypes.data_as(ctypes.POINTER(ctypes.c_double))
-    handle = lib.taris_compute_tmatrix_v2(
-        ctypes.c_void_p(mt._handle),
-        e_ry.size,
-        e_ry.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
-        int(rel_enum),
-        int(lmode_enum),
-        int(imposed_lmax),
-        int(max_tl),
-        float(tl_threshold),
-        float(gamma_ev) * EV_TO_RY,
-        imfp_ptr,
-        float(v0_shift_ev) * EV_TO_RY,
-        1 if real_phases_only else 0,
-        int(l_promote_cutoff),
-        int(be_enum),
-        int(prec_enum),
-        ctypes.byref(tel),
-        ctypes.byref(err),
+    mcfg = normalize_mpse_config(mpse_config)
+    use_v3 = (
+        poles is not None
+        or mcfg is not None
+        or mt.xc_mode in (XcType.MPSE_COMPLEX, XcType.MPSE_REAL, XcType.PENN_COMPLEX)
     )
-    if err.value != 0 or not handle:
-        raise RuntimeError(f"taris_compute_tmatrix_v2 failed with code {err.value}")
+    if use_v3:
+        if not hasattr(lib, "taris_compute_tmatrix_v3"):
+            raise RuntimeError("Loaded libtaris does not export taris_compute_tmatrix_v3.")
+        opts = C_TarisTmatOptions()
+        lib.taris_tmat_options_default(ctypes.byref(opts))
+        opts.struct_size = ctypes.sizeof(C_TarisTmatOptions)
+        opts.rel_mode = int(rel_enum)
+        opts.lmax_mode = int(lmode_enum)
+        opts.imposed_lmax = int(imposed_lmax)
+        opts.max_tl = int(max_tl)
+        opts.tl_threshold = float(tl_threshold)
+        opts.gamma_ry = float(gamma_ev) * EV_TO_RY
+        opts.v0_shift_ry = float(v0_shift_ev) * EV_TO_RY
+        opts.imfp_override_bohr = imfp_ptr
+        opts.real_phases_only = 1 if real_phases_only else 0
+        opts.l_promote_cutoff = int(l_promote_cutoff)
+        opts.backend = int(be_enum)
+        opts.precision = int(prec_enum)
+        opts.poles_override = ctypes.c_void_p(poles._require_handle()) if poles is not None else ctypes.c_void_p(0)
+        c_mcfg = mcfg.to_c_struct() if mcfg is not None else None
+        opts.mpse_override = ctypes.pointer(c_mcfg) if c_mcfg is not None else ctypes.POINTER(C_TarisMpseConfig)()
+        handle = lib.taris_compute_tmatrix_v3(
+            ctypes.c_void_p(mt._handle),
+            e_ry.size,
+            e_ry.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            ctypes.byref(opts),
+            ctypes.byref(tel),
+            ctypes.byref(err),
+        )
+        if err.value != 0 or not handle:
+            raise RuntimeError(f"taris_compute_tmatrix_v3 failed with code {err.value}")
+    else:
+        handle = lib.taris_compute_tmatrix_v2(
+            ctypes.c_void_p(mt._handle),
+            e_ry.size,
+            e_ry.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            int(rel_enum),
+            int(lmode_enum),
+            int(imposed_lmax),
+            int(max_tl),
+            float(tl_threshold),
+            float(gamma_ev) * EV_TO_RY,
+            imfp_ptr,
+            float(v0_shift_ev) * EV_TO_RY,
+            1 if real_phases_only else 0,
+            int(l_promote_cutoff),
+            int(be_enum),
+            int(prec_enum),
+            ctypes.byref(tel),
+            ctypes.byref(err),
+        )
+        if err.value != 0 or not handle:
+            raise RuntimeError(f"taris_compute_tmatrix_v2 failed with code {err.value}")
 
     try:
         n_e = int(lib.taris_tmat_n_energies(ctypes.c_void_p(handle)))

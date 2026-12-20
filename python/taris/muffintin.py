@@ -71,6 +71,9 @@ class XcType(IntEnum):
     HEDIN_LUNDQVIST_REAL = 2
     DIRAC_HARA_COMPLEX = 3
     HEDIN_LUNDQVIST_COMPLEX = 4
+    MPSE_COMPLEX = 5
+    MPSE_REAL = 6
+    PENN_COMPLEX = 7
 
 
 _XC_ALIASES: dict[str, XcType] = {
@@ -90,6 +93,14 @@ _XC_ALIASES: dict[str, XcType] = {
     "hedin_lundqvist": XcType.HEDIN_LUNDQVIST_COMPLEX,
     "hedin_lundqvist_complex": XcType.HEDIN_LUNDQVIST_COMPLEX,
     "complex_hl": XcType.HEDIN_LUNDQVIST_COMPLEX,
+    "mpse": XcType.MPSE_COMPLEX,
+    "mpse_complex": XcType.MPSE_COMPLEX,
+    "many_pole": XcType.MPSE_COMPLEX,
+    "mpse_real": XcType.MPSE_REAL,
+    "penn": XcType.PENN_COMPLEX,
+    "penn_complex": XcType.PENN_COMPLEX,
+    "fpa": XcType.PENN_COMPLEX,
+    "full_penn": XcType.PENN_COMPLEX,
 }
 
 
@@ -365,7 +376,7 @@ class Cluster:
         fmt = format.lower() if format is not None else out.suffix.lower().lstrip(".")
         if fmt == "json":
             payload: dict[str, Any] = {
-                "schema_version": "taris.cluster/v0.1.7",
+                "schema_version": "taris.cluster/v0.2.0",
                 "symbols": list(self.symbols),
                 "positions_angstrom": self.positions_angstrom.tolist(),
                 "absorber_index": int(self.absorber_index),

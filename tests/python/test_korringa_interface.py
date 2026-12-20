@@ -223,7 +223,7 @@ class TestKorringaInterface(unittest.TestCase):
             cl_surf.save(p_json)
             cl_surf.save(p_xyz)
             raw_json = json.loads(p_json.read_text(encoding="utf-8"))
-            self.assertEqual(raw_json["schema_version"], "taris.cluster/v0.1.7")
+            self.assertEqual(raw_json["schema_version"], "taris.cluster/v0.2.0")
             self.assertAlmostEqual(taris.Cluster.from_file(p_json).debye_temp_K, 343.0)
             self.assertAlmostEqual(taris.Cluster.from_file(p_xyz).temperature_K, 295.0)
 
@@ -244,7 +244,7 @@ class TestKorringaInterface(unittest.TestCase):
     def test_schema_versions_synced(self) -> None:
         import h5py
 
-        self.assertEqual(taris.TarisConfig().schema_version, "taris.config/v0.1.7")
+        self.assertEqual(taris.TarisConfig().schema_version, "taris.config/v0.2.0")
         cl = taris.make_fcc_cluster("Cu", 3.615, 13)
         res = taris.Calculator().calculate(cl, [100.0], level="2p")
         with tempfile.TemporaryDirectory() as tmp:
@@ -252,12 +252,12 @@ class TestKorringaInterface(unittest.TestCase):
             ds_path = pathlib.Path(tmp) / "dataset.h5"
             res.to_hdf5(h5_path)
             with h5py.File(h5_path, "r") as f:
-                self.assertEqual(f.attrs["schema"], "taris.nexus/v0.1.7")
+                self.assertEqual(f.attrs["schema"], "taris.nexus/v0.2.0")
             w = taris.io.hdf5.DatasetWriter(ds_path)
             w.append(res)
             w.close()
             with h5py.File(ds_path, "r") as f:
-                self.assertEqual(f.attrs["schema"], "taris.dataset/v0.1.7")
+                self.assertEqual(f.attrs["schema"], "taris.dataset/v0.2.0")
 
     def test_tmatrix_device_ptrs(self) -> None:
         cl = taris.make_fcc_cluster("Cu", 3.615, 13)

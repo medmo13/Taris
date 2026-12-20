@@ -6,6 +6,11 @@
 #include <complex>
 #include <vector>
 
+namespace taris::mpse {
+struct PoleSet;
+struct MpseConfig;
+}  // namespace taris::mpse
+
 namespace taris::cont {
 
 enum class RelativisticMode : int {
@@ -35,6 +40,9 @@ struct ContinuumOptions {
     bool real_phases_only = false;
     /* Mixed-precision GPU centrifugal promotion cutoff for l >= l_promote_cutoff (<0 uses 14). */
     int l_promote_cutoff = 14;
+    /* Optional non-owning MPSE overrides (for v0.2.0 immutable taris_mt_t pole sweeps). */
+    const mpse::PoleSet* poles_override = nullptr;
+    const mpse::MpseConfig* mpse_override = nullptr;
 };
 
 struct EnergyChannelResult {

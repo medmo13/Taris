@@ -1,5 +1,6 @@
 #include "taris/continuum.hpp"
 #include "taris/gpu.hpp"
+#include "taris/mpse.hpp"
 #include "taris/taris.h"
 
 #include <algorithm>
@@ -1178,6 +1179,10 @@ PrototypeEnergyScattering solve_prototype_continuum_impl(
     const ContinuumOptions& opt,
     int lmax_override,
     const mt::HlEnergyTable* hl_tbl,
+    const mpse::MpseEnergyTable* mpse_tbl,
+    const double* pre_v0_re_xc,
+    const double* pre_v0_im_xc,
+    double pre_vx_static,
     const ProtoCache* pcache,
     SolveScratch* scratch) {
     const auto& proto = mt.prototypes[static_cast<size_t>(proto_idx)];
@@ -1201,9 +1206,14 @@ PrototypeEnergyScattering solve_prototype_continuum_impl(
     if (!scratch) scratch = &local_scratch;
 
     double v0_re_xc = 0.0, v0_im_xc = 0.0;
-    mt::eval_exchange_correlation(mt.xc, mt.rs_int, e_kin_ry, mt.alpha_xalpha, &v0_re_xc, &v0_im_xc);
-    double vx_static = 0.0;
-    mt::eval_exchange_correlation(mt::XcType::XAlphaReal, mt.rs_int, 0.0, mt.alpha_xalpha, &vx_static, nullptr);
+    double vx_static = pre_vx_static;
+    if (pre_v0_re_xc && pre_v0_im_xc) {
+        v0_re_xc = *pre_v0_re_xc;
+        v0_im_xc = *pre_v0_im_xc;
+    } else {
+        mt::eval_exchange_correlation(mt.xc, mt.rs_int, e_kin_ry, mt.alpha_xalpha, &v0_re_xc, &v0_im_xc);
+        mt::eval_exchange_correlation(mt::XcType::XAlphaReal, mt.rs_int, 0.0, mt.alpha_xalpha, &vx_static, nullptr);
+    }
 
     const double v0_re_val = (mt.v_cons_ry - vx_static) + v0_re_xc + opt.v0_shift_ry;
     const double e_tot_val = e_kin_ry + mt.ef_tr_ry;
@@ -1221,7 +1231,8 @@ PrototypeEnergyScattering solve_prototype_continuum_impl(
 
     const bool is_hl_re = (mt.xc == mt::XcType::HedinLundqvistReal);
     const bool is_hl_cx = (mt.xc == mt::XcType::HedinLundqvistComplex);
-    const bool use_fast_hl = (hl_tbl != nullptr) && (is_hl_re || is_hl_cx);
+    const bool use_fast_hl = (mpse_tbl == nullptr) && (hl_tbl != nullptr) && (is_hl_re || is_hl_cx);
+    const bool use_mpse_tbl = (mpse_tbl != nullptr);
 
     auto& v_ry = scratch->v_ry;
     auto& v_ha = scratch->v_ha;
@@ -1235,7 +1246,9 @@ PrototypeEnergyScattering solve_prototype_continuum_impl(
         const double rs_i = pcache->rs[i];
         const double u_i = pcache->u_rs[i];
         double vxc_re = 0.0, vxc_im = 0.0;
-        if (use_fast_hl) {
+        if (use_mpse_tbl) {
+            mpse::eval_mpse_table_fast(*mpse_tbl, rs_i, &vxc_re, &vxc_im);
+        } else if (use_fast_hl) {
             vxc_re = eval_hl_real_from_u(*hl_tbl, rs_i, u_i);
             if (is_hl_cx && !use_imfp_override) {
                 vxc_im = mt::eval_hl_imag_analytic(rs_i, e_kin_ry);
@@ -1649,7 +1662,8 @@ PrototypeEnergyScattering solve_prototype_continuum(
     const ContinuumOptions& opt,
     int lmax_override) {
     return solve_prototype_continuum_impl(
-        mt, proto_idx, energy_idx, e_kin_ry, opt, lmax_override, nullptr, nullptr, nullptr);
+        mt, proto_idx, energy_idx, e_kin_ry, opt, lmax_override,
+        nullptr, nullptr, nullptr, nullptr, 0.0, nullptr, nullptr);
 }
 
 TMatrixSolution compute_tmatrix(
@@ -1758,18 +1772,73 @@ TMatrixSolution compute_tmatrix_ex(
         if (pmax > rs_max) rs_max = pmax;
     }
 
-    /* Build shared per-energy Chebyshev tables for Hedin-Lundqvist Re Sigma_HL(rs, E) */
+    /* Resolve MPSE / Penn pole set and config once per t-matrix call (mt stays immutable). */
+    const bool use_mpse =
+        (opt.poles_override != nullptr) ||
+        (mt.xc == mt::XcType::MpseComplex) ||
+        (mt.xc == mt::XcType::MpseReal) ||
+        (mt.xc == mt::XcType::PennComplex);
+    const bool mpse_real_only = (mt.xc == mt::XcType::MpseReal);
+    mpse::PoleSet auto_poles{};
+    const mpse::PoleSet* active_poles = opt.poles_override;
+    mpse::MpseConfig active_mpse_cfg{};
+    if (opt.mpse_override) {
+        active_mpse_cfg = *opt.mpse_override;
+    } else if (mt.xc == mt::XcType::PennComplex) {
+        active_mpse_cfg.dispersion = mpse::DispersionMode::PennFpa;
+    }
+    if (use_mpse && !active_poles) {
+        if (mpse::build_auto_poles_from_mt(
+                mt, active_mpse_cfg.atomic_density_bohr3, 0.0, 16, auto_poles) != 0) {
+            if (out_err) *out_err = 3;
+            return {};
+        }
+        active_poles = &auto_poles;
+    }
+
+    /* Hoist interstitial static XAlpha and per-energy V0_xc once per energy (eliminates n_protos repeats). */
+    double vx_static_int = 0.0;
+    mt::eval_exchange_correlation(mt::XcType::XAlphaReal, mt.rs_int, 0.0, mt.alpha_xalpha, &vx_static_int, nullptr);
+    std::vector<double> v0_re_xc_per_e(static_cast<size_t>(sol.n_energies), 0.0);
+    std::vector<double> v0_im_xc_per_e(static_cast<size_t>(sol.n_energies), 0.0);
+
+    /* Build shared per-energy Chebyshev tables for HL or MPSE Re/Im Sigma(rs, E) */
     const bool use_hl_table =
-        (mt.xc == mt::XcType::HedinLundqvistReal || mt.xc == mt::XcType::HedinLundqvistComplex);
+        !use_mpse && (mt.xc == mt::XcType::HedinLundqvistReal || mt.xc == mt::XcType::HedinLundqvistComplex);
     std::vector<mt::HlEnergyTable> hl_tables;
-    if (use_hl_table && rs_min <= rs_max && rs_max > 0.0) {
-        hl_tables.resize(static_cast<size_t>(sol.n_energies));
+    std::vector<mpse::MpseEnergyTable> mpse_tables;
+    if (use_mpse && rs_min <= rs_max && rs_max > 0.0) {
+        mpse_tables.resize(static_cast<size_t>(sol.n_energies));
 #ifdef _OPENMP
 #pragma omp parallel for schedule(dynamic) if(sol.n_energies > 1)
 #endif
         for (int ie = 0; ie < sol.n_energies; ++ie) {
-            hl_tables[static_cast<size_t>(ie)] =
-                mt::build_hl_energy_table(energies_ry[static_cast<size_t>(ie)], rs_min, rs_max);
+            const double e_ie = energies_ry[static_cast<size_t>(ie)];
+            mpse_tables[static_cast<size_t>(ie)] = mpse::build_mpse_energy_table(
+                *active_poles, active_mpse_cfg, mt.rs_int, e_ie, rs_min, rs_max,
+                static_cast<int>(opt.mode), mpse_real_only);
+            const auto pt = mpse::eval_mpse_point(
+                *active_poles, active_mpse_cfg, mt.rs_int, mt.rs_int, e_ie,
+                static_cast<int>(opt.mode), mpse_real_only);
+            v0_re_xc_per_e[static_cast<size_t>(ie)] = pt.re_ry;
+            v0_im_xc_per_e[static_cast<size_t>(ie)] = pt.im_mag_ry;
+        }
+    } else {
+        if (use_hl_table && rs_min <= rs_max && rs_max > 0.0) {
+            hl_tables.resize(static_cast<size_t>(sol.n_energies));
+        }
+#ifdef _OPENMP
+#pragma omp parallel for schedule(dynamic) if(sol.n_energies > 1)
+#endif
+        for (int ie = 0; ie < sol.n_energies; ++ie) {
+            const double e_ie = energies_ry[static_cast<size_t>(ie)];
+            if (!hl_tables.empty()) {
+                hl_tables[static_cast<size_t>(ie)] = mt::build_hl_energy_table(e_ie, rs_min, rs_max);
+            }
+            mt::eval_exchange_correlation(
+                mt.xc, mt.rs_int, e_ie, mt.alpha_xalpha,
+                &v0_re_xc_per_e[static_cast<size_t>(ie)],
+                &v0_im_xc_per_e[static_cast<size_t>(ie)]);
         }
     }
 
@@ -1787,9 +1856,15 @@ TMatrixSolution compute_tmatrix_ex(
             const int ip = idx % n_protos;
             const mt::HlEnergyTable* tbl_ptr =
                 hl_tables.empty() ? nullptr : &hl_tables[static_cast<size_t>(ie)];
+            const mpse::MpseEnergyTable* mpse_ptr =
+                mpse_tables.empty() ? nullptr : &mpse_tables[static_cast<size_t>(ie)];
             sol.table[static_cast<size_t>(idx)] = solve_prototype_continuum_impl(
                 mt, ip, ie, energies_ry[static_cast<size_t>(ie)], opt, l_max_ke_override,
-                tbl_ptr, &proto_caches[static_cast<size_t>(ip)], &scratch);
+                tbl_ptr, mpse_ptr,
+                &v0_re_xc_per_e[static_cast<size_t>(ie)],
+                &v0_im_xc_per_e[static_cast<size_t>(ie)],
+                vx_static_int,
+                &proto_caches[static_cast<size_t>(ip)], &scratch);
         }
     }
 
@@ -1818,7 +1893,8 @@ TMatrixSolution compute_tmatrix_ex(
         const bool is_real_pot = opt.real_phases_only || ((!has_imfp_override) && (opt.gamma_ry <= 0.0) && (
             mt.xc == mt::XcType::XAlphaReal ||
             mt.xc == mt::XcType::DiracHaraReal ||
-            mt.xc == mt::XcType::HedinLundqvistReal));
+            mt.xc == mt::XcType::HedinLundqvistReal ||
+            mt.xc == mt::XcType::MpseReal));
         double max_u = 0.0;
         for (const auto& entry : sol.table) {
             for (const auto& ch : entry.channels) {

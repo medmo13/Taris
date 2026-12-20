@@ -29,6 +29,7 @@ from .io import hdf5 as io_hdf5
 from .io import korringa as io_korringa
 from .io import mscd as io_mscd
 from .io import msspec as io_msspec
+from .mpse import MpseConfig, PoleSet, SelfEnergyResult, normalize_mpse_config, query_muffintin_self_energy
 from .muffintin import Cluster, MuffinTinResult, PrototypePotential, XcType, build_muffintin, parse_backend, parse_precision, parse_xc_mode
 from .radial import RadialIntegralsResult, SpectroscopyType, compute_radial_integrals, parse_spectroscopy
 
@@ -47,6 +48,29 @@ class TarisResult:
     level: str | None
     telemetry: dict[str, object] = field(default_factory=dict)
     config: TarisConfig | None = None
+    _poles: PoleSet | None = field(default=None, repr=False)
+    _mpse_config: MpseConfig | None = field(default=None, repr=False)
+
+    def query_self_energy(
+        self,
+        energies_ev: Sequence[float] | np.ndarray | None = None,
+        *,
+        per_pole: bool = False,
+    ) -> SelfEnergyResult:
+        """Query the interstitial self-energy associated with this `TarisResult`."""
+        e_arr = self.tmatrix.energies_ev if energies_ev is None else energies_ev
+        gamma_ev = float(self.config.optical.gamma_ev) if self.config is not None else 0.0
+        v0_shift_ev = float(self.config.optical.v0_shift_ev) if self.config is not None else 0.0
+        return query_muffintin_self_energy(
+            self.muffintin,
+            e_arr,
+            poles=self._poles,
+            mpse_config=self._mpse_config,
+            relativity=self.relativity,
+            gamma_ev=gamma_ev,
+            v0_shift_ev=v0_shift_ev,
+            per_pole=per_pole,
+        )
 
     def extract_descriptors(self, *, r_cut_angstrom: float = 6.0, rdf_bins: int = 8, max_l_moments: int = 4) -> dict[str, Any]:
         """Extract on-the-fly structural, electronic, and scattering ML descriptors."""
@@ -123,7 +147,9 @@ class TarisResult:
 
         tl_path = out_dir / "tmatrix.tl"
         f35_path = out_dir / "fort.35"
-        ipot = 1 if self.relativity.lower() == "nr" else (2 if self.relativity.lower() == "sr" else 3)
+        # Match PHAGEN phagen_scf_2.2_dp.f:559 (0 = real potential, 1 = complex potential)
+        xc_l = self.xc.lower()
+        ipot = 0 if xc_l in ("xalpha", "dh_real", "hl_real", "mpse_real", "real") else 1
         for p in (tl_path, f35_path):
             io_msspec.write_tmatrix_tl(
                 p,
@@ -330,6 +356,8 @@ class Calculator:
         core_hole_fraction: float = _UNSET,  # type: ignore[assignment]
         charge_relaxation: bool | None = _UNSET,  # type: ignore[assignment]
         visualize: bool = _UNSET,  # type: ignore[assignment]
+        poles: PoleSet | None = None,
+        mpse_config: MpseConfig | Mapping[str, Any] | None = _UNSET,  # type: ignore[assignment]
         cache: TarisCache | CacheConfig | bool = True,
     ) -> None:
         base = config if config is not None else TarisConfig()
@@ -372,6 +400,9 @@ class Calculator:
         self.default_charge_relaxation = (
             base.core_hole.relaxed if charge_relaxation is _UNSET or charge_relaxation is None else bool(charge_relaxation)
         )
+        self.poles: PoleSet | None = poles
+        raw_mpse = base.optical.mpse if mpse_config is _UNSET else mpse_config
+        self.mpse_config: MpseConfig | None = normalize_mpse_config(raw_mpse)
 
         parse_spectroscopy(self.spectroscopy)
         parse_xc_mode(self.xc)
@@ -417,6 +448,7 @@ class Calculator:
                 ),
                 imfp_params=dict(self.imfp_params) if self.imfp_params is not None else None,
                 v0_shift_ev=self.v0_shift_ev,
+                mpse=self.mpse_config.to_dict() if self.mpse_config is not None else None,
             ),
             continuum=ContinuumConfig(
                 relativistic=self.relativity,
@@ -595,6 +627,8 @@ class Calculator:
             level=hole_label,
             telemetry=tel,
             config=self.config,
+            _poles=self.poles,
+            _mpse_config=self.mpse_config,
         )
 
     def calculate(
@@ -731,6 +765,8 @@ class Calculator:
             "lcut": self.l_promote_cutoff,
             "be": self.backend,
             "prec": self.precision,
+            "poles_fp": self.poles.fingerprint() if self.poles is not None else None,
+            "mpse_cfg": self.mpse_config.to_dict() if self.mpse_config is not None else None,
         }
         res_key = TarisCache.make_result_key(mt_key, energies_ev, calc_params) if self.cache is not None else ""
 
@@ -780,6 +816,8 @@ class Calculator:
             v0_shift_ev=self.v0_shift_ev,
             real_phases_only=self.real_phases_only,
             l_promote_cutoff=self.l_promote_cutoff,
+            poles=self.poles,
+            mpse_config=self.mpse_config,
         )
 
         abs_proto = int(mt.atom_to_proto[cl.absorber_index])
@@ -820,6 +858,8 @@ class Calculator:
             level=hole_label,
             telemetry=tel,
             config=self.config,
+            _poles=self.poles,
+            _mpse_config=self.mpse_config,
         )
         if self.cache is not None and self.cache.config.disk_dir and not imfp_is_callable:
             self.cache.put_disk(res_key, self._serialize_to_npz(res))
