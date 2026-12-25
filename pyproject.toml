@@ -7,7 +7,7 @@ name = "taris"
 version = "0.2.0"
 description = "Relativistic C++20, CUDA, and Python scattering T-matrix, optical self-energy, and radial integral engine"
 readme = "README.md"
-license = {text = "GPL-3.0-or-later"}
+license = "GPL-3.0-or-later"
 requires-python = ">=3.10"
 authors = [
     {name = "Mohammed Benaissa", email = "mohammed.benaissa@univ-rennes.fr"}
@@ -15,13 +15,29 @@ authors = [
 dependencies = ["numpy>=1.24"]
 
 [project.optional-dependencies]
-ase = ["ase>=3.22"]
-hdf5 = ["h5py>=3.8"]
+ase = ["ase>=3.22", "scipy>=1.10"]
+bo = ["scipy>=1.10"]
+viz = ["Pillow>=9.5", "scipy>=1.10", "matplotlib>=3.7"]
+hdf5 = ["h5py>=3.8", "PyYAML>=6.0"]
 tui = ["textual>=0.85"]
-all = ["ase>=3.22", "h5py>=3.8", "textual>=0.85"]
+all = [
+    "ase>=3.22",
+    "scipy>=1.10",
+    "Pillow>=9.5",
+    "matplotlib>=3.7",
+    "h5py>=3.8",
+    "PyYAML>=6.0",
+    "textual>=0.85",
+]
 
 [project.scripts]
 taris = "taris.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["python"]
+
+[tool.setuptools.package-data]
+taris = ["libtaris.so", "libtaris.dylib", "taris.dll"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

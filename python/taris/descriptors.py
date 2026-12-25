@@ -79,9 +79,10 @@ def extract_descriptors(
         d_nn2 = float(beyond[0]) if beyond.size >= 1 else d_nn1
         d_mean = float(np.mean(d_cut))
         d_std = float(np.std(d_cut))
-        # Upper-hemisphere exposure (1.0 = completely open surface, 0.5 = half-buried)
-        n_above = float(np.sum(rel_cut[:, 2] > 0.25))
-        z_exposure = float(1.0 / (1.0 + n_above / max(1.0, cn1)))
+        # SO(3)-, translation-, and permutation-invariant hemispherical surface exposure:
+        # magnitude of mean unit neighbor vector within r_cut (0.0 = symmetric bulk, 1.0 = isolated/atop)
+        u_cut = rel_cut / np.maximum(d_cut[:, None], 1e-12)
+        z_exposure = float(np.clip(np.linalg.norm(np.mean(u_cut, axis=0)), 0.0, 1.0))
     else:
         cn1, q4, q6, d_nn2, d_mean, d_std, z_exposure = 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0
 

@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import math
 from typing import Any, Callable, Mapping, Sequence
 
 import numpy as np
-from scipy.linalg import cho_factor, cho_solve
-from scipy.optimize import minimize
-from scipy.special import erf
 
 from .atomic import solve_atom
 from .cache import TarisCache
@@ -16,6 +14,74 @@ from .calculator import Calculator
 from .constants import BOHR_TO_ANGSTROM, RY_TO_EV
 from .muffintin import Cluster, MuffinTinResult, build_muffintin, eval_exchange_correlation
 from .surface import add_empty_spheres, find_void_candidates
+
+_ERF_UFUNC = np.frompyfunc(math.erf, 1, 1)
+
+
+def _erf_arr(x: np.ndarray) -> np.ndarray:
+    return np.asarray(_ERF_UFUNC(x), dtype=np.float64)
+
+
+def _chol_factor(K: np.ndarray) -> np.ndarray:
+    return np.linalg.cholesky(K)
+
+
+def _chol_solve(L: np.ndarray, b: np.ndarray) -> np.ndarray:
+    y = np.linalg.solve(L, b)
+    return np.linalg.solve(L.T, y)
+
+
+def _bounded_minimize_1d(fn: Callable[[np.ndarray], float], x0: float, lo: float, hi: float) -> tuple[float, float]:
+    try:
+        from scipy.optimize import minimize
+
+        res = minimize(fn, np.array([x0], dtype=np.float64), bounds=[(lo, hi)], method="L-BFGS-B")
+        return float(res.x[0]), float(res.fun)
+    except ImportError:
+        grid = np.linspace(lo, hi, 49, dtype=np.float64)
+        vals = [float(fn(np.array([g]))) for g in grid]
+        best_i = int(np.argmin(vals))
+        a = float(grid[max(0, best_i - 1)])
+        b = float(grid[min(len(grid) - 1, best_i + 1)])
+        phi = 0.5 * (math.sqrt(5.0) - 1.0)
+        c = b - phi * (b - a)
+        d = a + phi * (b - a)
+        fc = float(fn(np.array([c])))
+        fd = float(fn(np.array([d])))
+        for _ in range(24):
+            if fc < fd:
+                b, d, fd = d, c, fc
+                c = b - phi * (b - a)
+                fc = float(fn(np.array([c])))
+            else:
+                a, c, fc = c, d, fd
+                d = a + phi * (b - a)
+                fd = float(fn(np.array([d])))
+        xm = 0.5 * (a + b)
+        return xm, float(fn(np.array([xm])))
+
+
+def _bounded_minimize_nd(fn: Callable[[np.ndarray], float], u0: np.ndarray) -> tuple[np.ndarray, float]:
+    dim = int(u0.size)
+    try:
+        from scipy.optimize import minimize
+
+        res = minimize(fn, u0, bounds=[(0.0, 1.0)] * dim, method="L-BFGS-B")
+        return np.clip(np.asarray(res.x, dtype=np.float64), 0.0, 1.0), float(res.fun)
+    except ImportError:
+        u = np.clip(np.array(u0, dtype=np.float64, copy=True), 0.0, 1.0)
+        best_f = float(fn(u))
+        step = 0.08
+        for _ in range(6):
+            for d in range(dim):
+                for delta in (-step, step):
+                    cand = u.copy()
+                    cand[d] = float(np.clip(u[d] + delta, 0.0, 1.0))
+                    fc = float(fn(cand))
+                    if fc < best_f:
+                        u, best_f = cand, fc
+            step *= 0.5
+        return u, best_f
 
 
 @dataclass
@@ -254,37 +320,37 @@ class _GaussianProcessBO:
             ls = float(np.exp(log_ls[0]))
             K = _matern52(X, X, ls, 1.0) + (self.noise + 1e-6) * np.eye(X.shape[0])
             try:
-                c, low = cho_factor(K, lower=True)
+                L = _chol_factor(K)
             except np.linalg.LinAlgError:
                 return 1e9
-            alpha = cho_solve((c, low), yn)
-            logdet = 2.0 * float(np.sum(np.log(np.diag(c))))
+            alpha = _chol_solve(L, yn)
+            logdet = 2.0 * float(np.sum(np.log(np.diag(L))))
             return 0.5 * float(yn @ alpha) + 0.5 * logdet
 
         best_ls = 0.35
         best_nll = 1e12
         for init_ls in (0.15, 0.35, 0.8):
-            res = minimize(_neg_lml, np.array([np.log(init_ls)]), bounds=[(-3.0, 1.5)], method="L-BFGS-B")
-            if float(res.fun) < best_nll:
-                best_nll = float(res.fun)
-                best_ls = float(np.exp(res.x[0]))
+            opt_x, opt_fun = _bounded_minimize_1d(_neg_lml, math.log(init_ls), -3.0, 1.5)
+            if opt_fun < best_nll:
+                best_nll = opt_fun
+                best_ls = float(math.exp(opt_x))
         self.ls = best_ls
         K = _matern52(X, X, self.ls, 1.0) + (self.noise + 1e-6) * np.eye(X.shape[0])
-        self._L = cho_factor(K, lower=True)
-        self._alpha = cho_solve(self._L, yn)
+        self._L = _chol_factor(K)
+        self._alpha = _chol_solve(self._L, yn)
 
     def expected_improvement(self, U: np.ndarray, xi: float = 0.01) -> np.ndarray:
         X = np.asarray(self.X_u, dtype=np.float64)
         y_best = (float(np.min(self.y)) - self.mu) / self.sigma_y
         Ks = _matern52(U, X, self.ls, 1.0)
         mean = Ks @ self._alpha
-        v = cho_solve(self._L, Ks.T)
+        v = _chol_solve(self._L, Ks.T)
         var = np.maximum(1e-12, 1.0 - np.sum(Ks * v.T, axis=1))
         std = np.sqrt(var)
         imp = (y_best - mean) - xi
         z = imp / std
         pdf = np.exp(-0.5 * z * z) / np.sqrt(2.0 * np.pi)
-        cdf = 0.5 * (1.0 + erf(z / np.sqrt(2.0)))
+        cdf = 0.5 * (1.0 + _erf_arr(z / np.sqrt(2.0)))
         ei = imp * cdf + std * pdf
         ei[std < 1e-9] = 0.0
         return ei
@@ -296,16 +362,14 @@ class _GaussianProcessBO:
         best_u = U_cand[top_idx[0]]
         best_ei = float(ei[top_idx[0]])
         for idx in top_idx:
-            res = minimize(
+            cand_u, neg_val = _bounded_minimize_nd(
                 lambda u: -float(self.expected_improvement(u[None, :])[0]),
                 U_cand[idx],
-                bounds=[(0.0, 1.0)] * self.dim,
-                method="L-BFGS-B",
             )
-            val = -float(res.fun)
+            val = -neg_val
             if val > best_ei:
                 best_ei = val
-                best_u = res.x
+                best_u = cand_u
         return self.from_unit(np.clip(best_u, 0.0, 1.0))
 
 

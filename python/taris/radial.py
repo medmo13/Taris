@@ -51,11 +51,12 @@ class RadialIntegralsResult:
     n0: int
     l0: int
     n_energies: int
-    e1: np.ndarray     # complex128 (n_energies, 2): [l0-1, l0+1]
-    e2: np.ndarray     # complex128 (n_energies, 3): [l0-2, l0, l0+2]
-    e1_so: np.ndarray  # complex128 (n_energies, 2): SO companion branch
-    e2_so: np.ndarray  # complex128 (n_energies, 3): SO companion branch
+    e1: np.ndarray     # complex128 (n_energies, 2): [l0-1, l0+1] in Bohr^(5/2)
+    e2: np.ndarray     # complex128 (n_energies, 3): [l0-2, l0, l0+2] in Bohr^(7/2)
+    e1_so: np.ndarray  # complex128 (n_energies, 2): SO companion branch (j0 = l0 - 1/2)
+    e2_so: np.ndarray  # complex128 (n_energies, 3): SO companion branch (j0 = l0 - 1/2)
     s02: float = 1.0
+    e1_dj0: np.ndarray | None = None  # complex128 (n_energies, 2): SO Delta j = 0 dipole branch
 
 
 def compute_radial_integrals(
@@ -67,7 +68,7 @@ def compute_radial_integrals(
     *,
     s02: float = 1.0,
 ) -> RadialIntegralsResult:
-    """Compute canonical complex E1 and E2 radial integrals in Bohr / Bohr^2."""
+    """Compute canonical complex E1 and E2 radial integrals in Bohr^(5/2) / Bohr^(7/2)."""
     if not mt._handle or not tm._handle:
         raise RuntimeError("MuffinTinResult or TMatrixResult C handle has been freed.")
     lib = get_lib()
@@ -82,6 +83,12 @@ def compute_radial_integrals(
         ctypes.byref(err),
     )
     if err.value != 0 or not handle:
+        if err.value == 6:
+            raise RuntimeError(
+                f"taris_compute_radial_integrals failed (code 6): continuum radial wavefunctions "
+                f"were not stored for prototype {absorber_proto_idx} (mark target site as absorber "
+                f"when building the cluster/muffin-tin model)."
+            )
         raise RuntimeError(f"taris_compute_radial_integrals failed with code {err.value}")
 
     try:
@@ -93,9 +100,11 @@ def compute_radial_integrals(
         e2 = np.zeros((n_e, 3), dtype=np.complex128)
         e1_so = np.zeros((n_e, 2), dtype=np.complex128)
         e2_so = np.zeros((n_e, 3), dtype=np.complex128)
+        e1_dj0 = np.zeros((n_e, 2), dtype=np.complex128)
 
         d_re, d_im = np.empty(2, dtype=np.float64), np.empty(2, dtype=np.float64)
         q_re, q_im = np.empty(3, dtype=np.float64), np.empty(3, dtype=np.float64)
+        has_dj0 = hasattr(lib, "taris_rad_get_energy_dj0")
 
         for ie in range(n_e):
             rc = lib.taris_rad_get_energy(
@@ -121,6 +130,16 @@ def compute_radial_integrals(
                 raise RuntimeError(f"taris_rad_get_energy(ie={ie}, so=1) failed with code {rc}")
             e1_so[ie] = d_re + 1j * d_im
             e2_so[ie] = q_re + 1j * q_im
+
+            if has_dj0:
+                rc = lib.taris_rad_get_energy_dj0(
+                    ctypes.c_void_p(handle), ie,
+                    d_re.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+                    d_im.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+                )
+                if rc != 0:
+                    raise RuntimeError(f"taris_rad_get_energy_dj0(ie={ie}) failed with code {rc}")
+                e1_dj0[ie] = d_re + 1j * d_im
     finally:
         lib.taris_free_radial_integrals(ctypes.c_void_p(handle))
 
@@ -133,6 +152,7 @@ def compute_radial_integrals(
         e2 = e2 * scale
         e1_so = e1_so * scale
         e2_so = e2_so * scale
+        e1_dj0 = e1_dj0 * scale
 
     return RadialIntegralsResult(
         spectroscopy=spec_enum,
@@ -146,4 +166,5 @@ def compute_radial_integrals(
         e1_so=e1_so,
         e2_so=e2_so,
         s02=s02_val,
+        e1_dj0=e1_dj0,
     )

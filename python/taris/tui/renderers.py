@@ -14,7 +14,6 @@ from __future__ import annotations
 from typing import Sequence
 
 import numpy as np
-from PIL import Image
 from rich.text import Text
 
 # Braille dot bitmask indexed by [row_0_to_3][col_0_to_1]
@@ -24,6 +23,23 @@ _BRAILLE_BITS = (
     (0x04, 0x20),
     (0x40, 0x80),
 )
+
+
+def _resize_rgb_numpy(arr: np.ndarray, out_h: int, out_w: int) -> np.ndarray:
+    """Pure-NumPy separable bilinear RGB resizer (zero Pillow dependency)."""
+    in_h, in_w = arr.shape[:2]
+    src = arr.astype(np.float32)
+    y = np.linspace(0.0, max(0, in_h - 1), out_h, dtype=np.float32)
+    x = np.linspace(0.0, max(0, in_w - 1), out_w, dtype=np.float32)
+    y0 = np.floor(y).astype(np.int32)
+    y1 = np.minimum(y0 + 1, in_h - 1)
+    wy = (y - y0)[:, None, None]
+    row_interp = (1.0 - wy) * src[y0] + wy * src[y1]
+    x0 = np.floor(x).astype(np.int32)
+    x1 = np.minimum(x0 + 1, in_w - 1)
+    wx = (x - x0)[None, :, None]
+    out = (1.0 - wx) * row_interp[:, x0] + wx * row_interp[:, x1]
+    return np.clip(np.rint(out), 0.0, 255.0).astype(np.uint8)
 
 
 def rgb_to_halfblock(rgb: np.ndarray, cols: int = 58, rows: int = 24) -> Text:
@@ -36,8 +52,13 @@ def rgb_to_halfblock(rgb: np.ndarray, cols: int = 58, rows: int = 24) -> Text:
         return Text("(no image)", style="dim")
 
     arr = np.asarray(rgb[:, :, :3], dtype=np.uint8)
-    img = Image.fromarray(arr, mode="RGB")
-    resized = np.asarray(img.resize((int(cols), int(rows * 2)), Image.Resampling.LANCZOS), dtype=np.uint8)
+    try:
+        from PIL import Image
+
+        img = Image.fromarray(arr, mode="RGB")
+        resized = np.asarray(img.resize((int(cols), int(rows * 2)), Image.Resampling.LANCZOS), dtype=np.uint8)
+    except ImportError:
+        resized = _resize_rgb_numpy(arr, int(rows * 2), int(cols))
 
     out = Text(no_wrap=True, overflow="crop")
     for r in range(rows):

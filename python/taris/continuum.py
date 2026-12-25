@@ -492,27 +492,48 @@ def compute_tmatrix(
                     tre, tim = np.empty(n_ch, dtype=np.float64), np.empty(n_ch, dtype=np.float64)
                     tmre, tmim = np.empty(n_ch, dtype=np.float64), np.empty(n_ch, dtype=np.float64)
                     dre, dim = np.empty(n_ch, dtype=np.float64), np.empty(n_ch, dtype=np.float64)
-                    rc = lib.taris_tmat_get_entry(
-                        ctypes.c_void_p(handle),
-                        ie,
-                        ip,
-                        tre.ctypes.data_as(c_dbl_p),
-                        tim.ctypes.data_as(c_dbl_p),
-                        tmre.ctypes.data_as(c_dbl_p),
-                        tmim.ctypes.data_as(c_dbl_p),
-                        dre.ctypes.data_as(c_dbl_p),
-                        dim.ctypes.data_as(c_dbl_p),
-                    )
-                    if rc != 0:
-                        raise RuntimeError(f"taris_tmat_get_entry failed with code {rc}")
-                    t_m = tmre + 1j * tmim
-                    d_p = dre + 1j * dim
-                    if rel_enum == RelativisticMode.SO:
-                        d_m = -0.5j * np.log(1.0 + 2.0j * t_m)
-                        if d_m.size > 0:
-                            d_m[0] = 0.0 + 0.0j
+                    if hasattr(lib, "taris_tmat_get_entry_so"):
+                        dmre, dmim = np.empty(n_ch, dtype=np.float64), np.empty(n_ch, dtype=np.float64)
+                        rc = lib.taris_tmat_get_entry_so(
+                            ctypes.c_void_p(handle),
+                            ie,
+                            ip,
+                            tre.ctypes.data_as(c_dbl_p),
+                            tim.ctypes.data_as(c_dbl_p),
+                            tmre.ctypes.data_as(c_dbl_p),
+                            tmim.ctypes.data_as(c_dbl_p),
+                            dre.ctypes.data_as(c_dbl_p),
+                            dim.ctypes.data_as(c_dbl_p),
+                            dmre.ctypes.data_as(c_dbl_p),
+                            dmim.ctypes.data_as(c_dbl_p),
+                        )
+                        if rc != 0:
+                            raise RuntimeError(f"taris_tmat_get_entry_so failed with code {rc}")
+                        t_m = tmre + 1j * tmim
+                        d_p = dre + 1j * dim
+                        d_m = dmre + 1j * dmim
                     else:
-                        d_m = d_p
+                        rc = lib.taris_tmat_get_entry(
+                            ctypes.c_void_p(handle),
+                            ie,
+                            ip,
+                            tre.ctypes.data_as(c_dbl_p),
+                            tim.ctypes.data_as(c_dbl_p),
+                            tmre.ctypes.data_as(c_dbl_p),
+                            tmim.ctypes.data_as(c_dbl_p),
+                            dre.ctypes.data_as(c_dbl_p),
+                            dim.ctypes.data_as(c_dbl_p),
+                        )
+                        if rc != 0:
+                            raise RuntimeError(f"taris_tmat_get_entry failed with code {rc}")
+                        t_m = tmre + 1j * tmim
+                        d_p = dre + 1j * dim
+                        if rel_enum == RelativisticMode.SO:
+                            d_m = -0.5j * np.log(1.0 + 2.0j * t_m)
+                            if d_m.size > 0:
+                                d_m[0] = 0.0 + 0.0j
+                        else:
+                            d_m = d_p
                     row.append(
                         PrototypeTMatrix(
                             energy_idx=ie,

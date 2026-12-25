@@ -132,7 +132,11 @@ def make_surface_slab(
             kw["a"] = float(a)
         if c is not None:
             kw["c"] = float(c)
-        bulk = ase_build.bulk(element_or_bulk, **kw)
+        try:
+            # Conventional cubic cell ensures standard (hkl) Miller indices (not primitive rhombohedral)
+            bulk = ase_build.bulk(element_or_bulk, cubic=True, **kw)
+        except ValueError:
+            bulk = ase_build.bulk(element_or_bulk, **kw)
     elif hasattr(element_or_bulk, "get_positions") and hasattr(element_or_bulk, "get_cell"):
         bulk = element_or_bulk.copy()
     else:
@@ -241,9 +245,10 @@ def carve_surface_cluster(
 
     Shapes
     ------
-    - ``"hemisphere"``: surface-terminated cut keeping all atoms with `|r - r_abs| <= radius`
-      (and `z >= z_abs - depth` if `depth` is given). Preserves overlayers/adsorbates above
-      subsurface absorbers so forward-focusing chains remain intact.
+    - ``"hemisphere"``: flat-top surface-terminated hemisphere centered on ``(x_abs, y_abs, z_surf)``
+      keeping all atoms with `|r - (x_abs, y_abs, z_surf)| <= radius` (and `z >= z_abs - depth` if
+      `depth` is given), so the wide flat `(hkl)` surface plane sits at the top (`z = z_surf`) and
+      the curved hemispherical bowl hangs underneath while retaining adsorbates within `radius`.
     - ``"lower_hemisphere"``: strictly `|r - r_abs| <= radius` and `z <= z_abs + 1e-3`.
     - ``"sphere"``: full 3D sphere `|r - r_abs| <= radius`.
     - ``"cylinder"``: `rho_xy <= radius` and `z >= z_abs - (depth or radius)`.
@@ -296,13 +301,38 @@ def carve_surface_cluster(
     seen: set[tuple[int, int, int]] = set()
 
     sh = shape.strip().lower()
+    sub_mask_slab = (
+        (np.asarray(ads0) == 0)
+        if (ads0 is not None and np.any(np.asarray(ads0) == 0))
+        else np.ones(n0, dtype=bool)
+    )
+    if z_surf_angstrom is not None:
+        z_surf_slab = float(z_surf_angstrom) + float(r_abs[2])
+    elif "taris_z_surf_angstrom" in slab.info:
+        z_surf_slab = float(slab.info["taris_z_surf_angstrom"])
+    else:
+        z_surf_slab = float(np.max(pos0[sub_mask_slab, 2]))
+    r_hemi_center = np.array([r_abs[0], r_abs[1], z_surf_slab], dtype=np.float64)
+    if sh == "hemisphere":
+        d_abs_hemi = float(np.linalg.norm(r_abs - r_hemi_center))
+        if d_abs_hemi > R + 1e-7:
+            raise ValueError(
+                f"radius={R:.3f} Å is smaller than emitter distance {d_abs_hemi:.3f} Å from surface plane z_surf."
+            )
+
     for n1, n2, n3 in itertools.product(*ranges):
         shift = n1 * cell[0] + n2 * cell[1] + n3 * cell[2]
         for i in range(n0):
-            rel = (pos0[i] + shift) - r_abs
+            world_pt = pos0[i] + shift
+            rel = world_pt - r_abs
             dist = float(np.linalg.norm(rel))
             keep = False
-            if sh in ("hemisphere", "sphere"):
+            if sh == "hemisphere":
+                dist_hemi = float(np.linalg.norm(world_pt - r_hemi_center))
+                keep = dist_hemi <= R + 1e-7
+                if keep and depth is not None:
+                    keep = rel[2] >= -(float(depth) + 1e-7)
+            elif sh == "sphere":
                 keep = dist <= R + 1e-7
                 if keep and depth is not None:
                     keep = rel[2] >= -(float(depth) + 1e-7)
@@ -365,18 +395,10 @@ def carve_surface_cluster(
     atoms.info["taris_charge_relaxation"] = bool(charge_relaxation)
     atoms.info["taris_cut_shape"] = sh
     atoms.info["taris_cut_radius_angstrom"] = R
-    if z_surf_angstrom is not None:
-        z_surf = float(z_surf_angstrom)
-    elif "taris_z_surf_angstrom" in slab.info:
-        z_surf = float(slab.info["taris_z_surf_angstrom"]) - float(r_abs[2])
-    else:
-        sub_mask = (
-            (np.asarray(ads0) == 0)
-            if (ads0 is not None and np.any(np.asarray(ads0) == 0))
-            else np.ones(n0, dtype=bool)
-        )
-        z_surf = float(np.max(pos0[sub_mask, 2]) - r_abs[2])
+    z_surf = float(z_surf_slab - r_abs[2])
     atoms.info["taris_z_surf_angstrom"] = z_surf
+    if "taris_facet" in slab.info:
+        atoms.info["taris_facet"] = tuple(int(x) for x in slab.info["taris_facet"])
     temp_k = temperature_K if temperature_K is not None else slab.info.get("taris_temperature_K")
     debye_k = debye_temp_K if debye_temp_K is not None else slab.info.get("taris_debye_temp_K")
     if temp_k is not None:
@@ -753,8 +775,15 @@ def find_void_candidates(
 
     Returns ``(centers_angstrom [K, 3], clearance_radii_angstrom [K])`` sorted by descending radius.
     """
-    from scipy.spatial import Delaunay
     from .atomic import atomic_z_from_symbol
+
+    try:
+        from scipy.spatial import Delaunay, QhullError
+        has_scipy_delaunay = True
+    except ImportError:
+        Delaunay = None  # type: ignore[assignment]
+        QhullError = Exception  # type: ignore[assignment,misc]
+        has_scipy_delaunay = False
 
     is_cl = isinstance(atoms_or_cluster, Cluster)
     if is_cl:
@@ -784,64 +813,81 @@ def find_void_candidates(
     r_env = float(np.max(np.linalg.norm(pos - center_geom[None, :], axis=1)))
     nn_scale = float(np.median(r_at)) * 2.0
 
-    from scipy.spatial import QhullError
-
-    try:
-        tri = Delaunay(pos)
-    except QhullError:
-        return np.zeros((0, 3), dtype=np.float64), np.zeros(0, dtype=np.float64)
-    simplices = pos[tri.simplices]  # (M, 4, 3)
-    p0 = simplices[:, 0, :]
-    a = simplices[:, 1, :] - p0
-    b = simplices[:, 2, :] - p0
-    c = simplices[:, 3, :] - p0
-    M = np.stack([a, b, c], axis=1)  # (M, 3, 3)
-    dets = np.linalg.det(M)
-    edge_max = np.max(np.linalg.norm(M, axis=2), axis=1)
-    good = (np.abs(dets) > 1e-3 * (nn_scale ** 3)) & (edge_max < 3.2 * max(1.0, nn_scale))
-
     cand_pts: list[np.ndarray] = []
-    if np.any(good):
-        Mg = M[good]
-        p0g = p0[good]
-        rhs = 0.5 * np.sum(Mg * Mg, axis=2)
-        offsets = np.linalg.solve(Mg, rhs[..., None])[..., 0]
-        centers = p0g + offsets
-        inside = (tri.find_simplex(centers) >= 0) & (
-            np.linalg.norm(centers - center_geom[None, :], axis=1) <= 0.96 * r_env
-        )
-        if np.any(inside):
-            cand_pts.extend(centers[inside])
+    if has_scipy_delaunay:
+        try:
+            tri = Delaunay(pos)
+        except QhullError:
+            return np.zeros((0, 3), dtype=np.float64), np.zeros(0, dtype=np.float64)
+        simplices = pos[tri.simplices]  # (M, 4, 3)
+        p0 = simplices[:, 0, :]
+        a = simplices[:, 1, :] - p0
+        b = simplices[:, 2, :] - p0
+        c = simplices[:, 3, :] - p0
+        M = np.stack([a, b, c], axis=1)  # (M, 3, 3)
+        dets = np.linalg.det(M)
+        edge_max = np.max(np.linalg.norm(M, axis=2), axis=1)
+        good = (np.abs(dets) > 1e-3 * (nn_scale ** 3)) & (edge_max < 3.2 * max(1.0, nn_scale))
 
-    if include_surface_vacuum and n_real >= 6:
-        z_top = float(np.max(pos[:, 2]))
-        top_mask = pos[:, 2] >= (z_top - 0.85)
-        if int(np.sum(top_mask)) >= 3:
-            xy_top = pos[top_mask, :2]
-            z_mean_top = float(np.mean(pos[top_mask, 2]))
-            try:
-                tri2 = Delaunay(xy_top)
-            except QhullError:
-                tri2 = None
-            if tri2 is None:
-                s2 = np.zeros((0, 3, 2), dtype=np.float64)
-            else:
-                s2 = xy_top[tri2.simplices]
-            t0 = s2[:, 0, :]
-            ea = s2[:, 1, :] - t0
-            eb = s2[:, 2, :] - t0
-            M2 = np.stack([ea, eb], axis=1)
-            det2 = M2[:, 0, 0] * M2[:, 1, 1] - M2[:, 0, 1] * M2[:, 1, 0]
-            e2max = np.max(np.linalg.norm(M2, axis=2), axis=1)
-            g2 = (np.abs(det2) > 1e-3 * (nn_scale ** 2)) & (e2max < 2.8 * max(1.0, nn_scale))
-            if np.any(g2):
-                M2g = M2[g2]
-                rhs2 = 0.5 * np.sum(M2g * M2g, axis=2)
-                cxy = t0[g2] + np.linalg.solve(M2g, rhs2[..., None])[..., 0]
-                in2 = tri2.find_simplex(cxy) >= 0
-                for pt2 in cxy[in2]:
-                    for z_off in np.linspace(0.65, float(z_vac_max), 2):
-                        cand_pts.append(np.array([pt2[0], pt2[1], z_mean_top + z_off], dtype=np.float64))
+        if np.any(good):
+            Mg = M[good]
+            p0g = p0[good]
+            rhs = 0.5 * np.sum(Mg * Mg, axis=2)
+            offsets = np.linalg.solve(Mg, rhs[..., None])[..., 0]
+            centers = p0g + offsets
+            inside = (tri.find_simplex(centers) >= 0) & (
+                np.linalg.norm(centers - center_geom[None, :], axis=1) <= 0.96 * r_env
+            )
+            if np.any(inside):
+                cand_pts.extend(centers[inside])
+
+        if include_surface_vacuum and n_real >= 6:
+            z_top = float(np.max(pos[:, 2]))
+            top_mask = pos[:, 2] >= (z_top - 0.85)
+            if int(np.sum(top_mask)) >= 3:
+                xy_top = pos[top_mask, :2]
+                z_mean_top = float(np.mean(pos[top_mask, 2]))
+                try:
+                    tri2 = Delaunay(xy_top)
+                except QhullError:
+                    tri2 = None
+                if tri2 is None:
+                    s2 = np.zeros((0, 3, 2), dtype=np.float64)
+                else:
+                    s2 = xy_top[tri2.simplices]
+                t0 = s2[:, 0, :]
+                ea = s2[:, 1, :] - t0
+                eb = s2[:, 2, :] - t0
+                M2 = np.stack([ea, eb], axis=1)
+                det2 = M2[:, 0, 0] * M2[:, 1, 1] - M2[:, 0, 1] * M2[:, 1, 0]
+                e2max = np.max(np.linalg.norm(M2, axis=2), axis=1)
+                g2 = (np.abs(det2) > 1e-3 * (nn_scale ** 2)) & (e2max < 2.8 * max(1.0, nn_scale))
+                if np.any(g2):
+                    M2g = M2[g2]
+                    rhs2 = 0.5 * np.sum(M2g * M2g, axis=2)
+                    cxy = t0[g2] + np.linalg.solve(M2g, rhs2[..., None])[..., 0]
+                    in2 = tri2.find_simplex(cxy) >= 0
+                    for pt2 in cxy[in2]:
+                        for z_off in np.linspace(0.65, float(z_vac_max), 2):
+                            cand_pts.append(np.array([pt2[0], pt2[1], z_mean_top + z_off], dtype=np.float64))
+    else:
+        # Pure-NumPy fallback when scipy is absent: pairwise midpoints (octahedral voids)
+        # and local 4-atom centroids (tetrahedral voids) within the cluster envelope.
+        dmat = np.linalg.norm(pos[:, None, :] - pos[None, :, :], axis=2)
+        ii, jj = np.where((np.triu(dmat, k=1) > 1.15 * nn_scale) & (np.triu(dmat, k=1) < 2.2 * nn_scale))
+        if ii.size > 0:
+            mids = 0.5 * (pos[ii] + pos[jj])
+            keep = np.linalg.norm(mids - center_geom[None, :], axis=1) <= 0.96 * r_env
+            cand_pts.extend(mids[keep])
+        for i in range(n_real):
+            nbrs = np.argsort(dmat[i])[1 : min(n_real, 7)]
+            if nbrs.size >= 3:
+                for a_i in range(nbrs.size - 2):
+                    for b_i in range(a_i + 1, nbrs.size - 1):
+                        for c_i in range(b_i + 1, nbrs.size):
+                            tet_c = 0.25 * (pos[i] + pos[nbrs[a_i]] + pos[nbrs[b_i]] + pos[nbrs[c_i]])
+                            if float(np.linalg.norm(tet_c - center_geom)) <= 0.96 * r_env:
+                                cand_pts.append(tet_c)
 
     if not cand_pts:
         return np.zeros((0, 3), dtype=np.float64), np.zeros(0, dtype=np.float64)

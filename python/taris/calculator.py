@@ -147,9 +147,12 @@ class TarisResult:
 
         tl_path = out_dir / "tmatrix.tl"
         f35_path = out_dir / "fort.35"
-        # Match PHAGEN phagen_scf_2.2_dp.f:559 (0 = real potential, 1 = complex potential)
-        xc_l = self.xc.lower()
-        ipot = 0 if xc_l in ("xalpha", "dh_real", "hl_real", "mpse_real", "real") else 1
+        # Upstream phagen_scf_2.2_dp.f:554 & phddif_se.f:293:
+        # ipot = 0 for real potential (MsSpec adds external +i*GAMMA IMFP), 1 for complex potential
+        has_complex_k = bool(np.any(np.abs(np.imag(tm.k_eff)) > 1e-12))
+        has_complex_v0 = bool(np.any(np.abs(np.imag(tm.v0_ry)) > 1e-12))
+        real_phases = bool(getattr(self.config.continuum, "real_phases_only", False)) if self.config is not None else False
+        ipot = 0 if (real_phases or not (has_complex_k or has_complex_v0)) else 1
         for p in (tl_path, f35_path):
             io_msspec.write_tmatrix_tl(
                 p,
@@ -509,6 +512,8 @@ class Calculator:
             arrs["rad_e2"] = r.e2
             arrs["rad_e1_so"] = r.e1_so
             arrs["rad_e2_so"] = r.e2_so
+            if r.e1_dj0 is not None:
+                arrs["rad_e1_dj0"] = r.e1_dj0
         return arrs
 
     def _deserialize_from_npz(
@@ -613,6 +618,7 @@ class Calculator:
                 e1_so=arrs["rad_e1_so"],
                 e2_so=arrs["rad_e2_so"],
                 s02=float(rm[4]),
+                e1_dj0=arrs["rad_e1_dj0"] if "rad_e1_dj0" in arrs else None,
             )
         tel = dict(meta.get("tel", {}))
         tel["cache_hit"] = "l3_disk"
@@ -781,25 +787,39 @@ class Calculator:
         mt = self.cache.get_mt(mt_key) if self.cache is not None else None
         cache_hit = "l2_mt" if mt is not None else "none"
         if mt is None:
-            mt = build_muffintin(
-                cl,
-                xc=self.xc,
-                radius_overlapping=self.radius_overlapping,
-                hydrogen_radius_bohr=self.hydrogen_radius_angstrom * ANGSTROM_TO_BOHR,
-                alpha_xalpha=self.alpha_xalpha,
-                backend=self.backend,
-                precision=self.precision,
-                mt_mode=self.mt_mode,
-                use_prototypes=self.use_prototypes,
-                proto_tol_bohr=self.proto_tol_bohr,
-                element_overlaps=self.element_overlaps or None,
-                r_mt_overrides=self.r_mt_overrides or None,
-            )
+            from ._lib import scf_cache_enabled, set_scf_cache_enabled
+
+            allow_c_scf_cache = bool(self.cache is not None and self.cache.config.scf_cache)
+            prev_c_scf = scf_cache_enabled()
+            if not allow_c_scf_cache and prev_c_scf:
+                set_scf_cache_enabled(False)
+            try:
+                mt = build_muffintin(
+                    cl,
+                    xc=self.xc,
+                    radius_overlapping=self.radius_overlapping,
+                    hydrogen_radius_bohr=self.hydrogen_radius_angstrom * ANGSTROM_TO_BOHR,
+                    alpha_xalpha=self.alpha_xalpha,
+                    backend=self.backend,
+                    precision=self.precision,
+                    mt_mode=self.mt_mode,
+                    use_prototypes=self.use_prototypes,
+                    proto_tol_bohr=self.proto_tol_bohr,
+                    element_overlaps=self.element_overlaps or None,
+                    r_mt_overrides=self.r_mt_overrides or None,
+                )
+            finally:
+                if not allow_c_scf_cache and prev_c_scf:
+                    set_scf_cache_enabled(prev_c_scf)
             if self.cache is not None:
                 self.cache.put_mt(mt_key, mt)
 
         imfp_override = resolve_imfp_angstrom(
-            self.imfp, energies_ev, cl.symbols, imfp_params=self.imfp_params
+            self.imfp,
+            energies_ev,
+            cl.symbols,
+            imfp_params=self.imfp_params,
+            positions_angstrom=cl.positions_angstrom,
         )
         tm = compute_tmatrix(
             mt,

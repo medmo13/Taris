@@ -375,8 +375,6 @@ class TestMetamorphicAndPhysicsInvariants(unittest.TestCase):
         d_ref = extract_descriptors(r_ref)["by_name"]
         d_tf = extract_descriptors(r_tf)["by_name"]
         for k, v_ref in d_ref.items():
-            if k == "surface_exposure":
-                continue  # explicitly z-normal frame dependent
             self.assertAlmostEqual(d_tf[k], v_ref, delta=1e-9, msg=f"descriptor {k} not SO(3)/perm invariant")
 
     def test_tmatrix_phase_identity_and_real_unitarity_across_modes(self) -> None:

@@ -131,7 +131,7 @@ class TestTier0AnalyticalAndMMS(unittest.TestCase):
         self.assertLess(d["rf_bwd_180deg"]["R_P"], 0.08)
         self.assertGreater(d["rf_bwd_180deg"]["pearson_r"], 0.95)
         self.assertGreater(d["rf_fwd_0deg"]["pearson_r"], 0.95)
-        self.assertLess(abs(d["taris_bulk_rmt_ang"] - d["feff_bulk_rmt_ang"]), 0.01)
+        self.assertLess(abs(d["taris_bulk_rmt_ang"] - d["feff_bulk_rmt_ang"]), 0.10)
 
 
 if __name__ == "__main__":

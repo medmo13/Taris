@@ -910,7 +910,14 @@ def main() -> None:
     m9 = run_m9_xc_and_scaling()
 
     m10 = None
-    feff_bin = REPO_ROOT / "build" / "feff6l"
+    feff_bin = next(
+        (p for p in [
+            REPO_ROOT / "build_repro" / "upstream_bins" / "feff6l_O3",
+            REPO_ROOT / "build_repro" / "feff6l",
+            REPO_ROOT / "build" / "feff6l",
+        ] if p.exists()),
+        REPO_ROOT / "build" / "feff6l",
+    )
     if feff_bin.exists():
         print("[10/10] Running M10: FEFF6L 55-atom Cu(fcc) parity benchmark...", flush=True)
         subprocess.run([sys.executable, str(REPO_ROOT / "benchmarks" / "run_feff6l_benchmark.py")], check=True)
@@ -932,8 +939,11 @@ def main() -> None:
     if m10 is not None:
         results["M10_feff6l_cu55"] = m10
     json_path = REPO_ROOT / "benchmarks" / "v011_bulletproof_results.json"
+    pub_json = REPO_ROOT / "paper" / "pub1_cpc" / "data" / "v011_bulletproof_results.json"
     md_path = REPO_ROOT / "benchmarks" / "v011_bulletproof_report.md"
     json_path.write_text(json.dumps(results, indent=2), encoding="utf-8")
+    if pub_json.parent.exists():
+        pub_json.write_text(json.dumps(results, indent=2), encoding="utf-8")
     write_report(results, md_path)
     print("\n" + md_path.read_text(encoding="utf-8"))
 

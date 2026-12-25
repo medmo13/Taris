@@ -17,7 +17,7 @@ E1_PHASE_NOTE = (
     "P_l(R_MT)/R_MT = j_l(k*R_MT) + i*t_l*h_l^+(k*R_MT) = "
     "exp(i*delta_l)*[cos(delta_l)*j_l(k*R_MT) - sin(delta_l)*y_l(k*R_MT)]. "
     "Therefore exp(i*delta_{l_f}) IS already included in e1, e1_so, e2, and e2_so "
-    "(and scaled by sqrt(S0^2) when s02 != 1.0). Units: e1/e1_so in Bohr, e2/e2_so in Bohr^2."
+    "(and scaled by sqrt(S0^2) when s02 != 1.0). Units: e1/e1_so in Bohr^(5/2), e2/e2_so in Bohr^(7/2)."
 )
 V0_SNELL_NOTE = (
     "v0_snell_ev = (ef_tr_ry - Re(v0_ry)) * RY_TO_EV, satisfying "
@@ -133,8 +133,8 @@ def export_korringa(
         "e1_so": e1_so,
         "e2": e2,
         "e2_so": e2_so,
-        "e1_units": np.asarray("Bohr"),
-        "e2_units": np.asarray("Bohr^2"),
+        "e1_units": np.asarray("Bohr^(5/2)"),
+        "e2_units": np.asarray("Bohr^(7/2)"),
         "e1_includes_phase_factor": np.asarray(E1_INCLUDES_PHASE_FACTOR, dtype=np.bool_),
         "e1_phase_note": np.asarray(E1_PHASE_NOTE),
         "radial_n0": np.asarray(rad_n0, dtype=np.int32),

@@ -276,12 +276,16 @@ def test_norman_charge_radii_gpu_parity_and_permutation_invariance() -> None:
     )
 
     mt_norm = taris.build_muffintin(cl, xc="hl", mt_mode="norman", backend="cpu", precision="fp64")
+    mt_tch = taris.build_muffintin(cl, xc="hl", mt_mode="touching", backend="cpu", precision="fp64")
     mt_q = taris.build_muffintin(cl, xc="hl", mt_mode="norman_charge", backend="cpu", precision="fp64")
     r_o_norm = mt_norm.prototypes[int(mt_norm.atom_to_proto[0])].r_mt_bohr
     r_mg_norm = mt_norm.prototypes[int(mt_norm.atom_to_proto[1])].r_mt_bohr
+    r_o_tch = mt_tch.prototypes[int(mt_tch.atom_to_proto[0])].r_mt_bohr
+    r_mg_tch = mt_tch.prototypes[int(mt_tch.atom_to_proto[1])].r_mt_bohr
     r_o_q = mt_q.prototypes[int(mt_q.atom_to_proto[0])].r_mt_bohr
     r_mg_q = mt_q.prototypes[int(mt_q.atom_to_proto[1])].r_mt_bohr
-    assert math.isclose(r_o_norm, r_mg_norm, rel_tol=1e-12)
+    assert math.isclose(r_o_tch, r_mg_tch, rel_tol=1e-12)
+    assert r_mg_norm > r_o_norm + 0.1
     assert r_mg_q > r_o_q + 0.1
 
     # Permutation invariance (< 1e-12 Ry)

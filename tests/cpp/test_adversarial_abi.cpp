@@ -537,7 +537,7 @@ int test_abi_adversarial_boundaries_and_fuzzing() {
             return 1;
         }
     }
-    for (int mt_m : {-1, 4, 99}) {
+    for (int mt_m : {-1, 5, 99}) {
         int err = 0;
         if (taris_build_muffintin_v2(
                 1, z1, zero1, zero1, zero1, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,

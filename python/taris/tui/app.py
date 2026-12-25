@@ -37,6 +37,7 @@ from taris.tui.builder import (
     CRYSTAL_STRUCTURES,
     DEFECT_KINDS,
     PRESET_NAMES,
+    PRESET_ALIASES,
     PRESET_SPECS,
     SOURCE_MODES,
     BuilderSpec,
@@ -56,7 +57,7 @@ _CURVE_COLORS = ("#38bdf8", "#f59e0b", "#34d399", "#f472b6", "#a78bfa")
 class TUIState:
     """Snapshot of all user-configured controls for script generation & execution."""
 
-    structure_preset: str = "Diamond Si"
+    structure_preset: str = "Si(001) Hemisphere"
     structure_path: str = ""
     radius_ang: float = 4.8
     spectroscopy: str = "PED"
@@ -105,9 +106,10 @@ def parse_energy_spec(spec: str) -> list[float]:
 
 def build_preset_cluster(preset: str, radius_ang: float = 4.8) -> Cluster:
     """Construct a ready-to-run Cluster from one of the built-in presets."""
-    if preset not in PRESET_SPECS:
+    key = PRESET_ALIASES.get(preset, preset)
+    if key not in PRESET_SPECS:
         raise ValueError(f"Unknown structure preset: {preset!r}")
-    spec, ops = PRESET_SPECS[preset]
+    spec, ops = PRESET_SPECS[key]
     spec = replace(spec, radius_ang=max(2.8, float(radius_ang)))
     _atoms, cl = build_structure(spec, ops)
     return cl
@@ -134,7 +136,8 @@ def generate_reproducible_script(
     if builder_spec is not None:
         lines.extend(generate_builder_script_lines(builder_spec, mod_ops))
     else:
-        spec, ops = PRESET_SPECS.get(state.structure_preset, PRESET_SPECS["Diamond Si"])
+        p_key = PRESET_ALIASES.get(state.structure_preset, state.structure_preset)
+        spec, ops = PRESET_SPECS.get(p_key, PRESET_SPECS["Si(001) Hemisphere"])
         spec = replace(spec, radius_ang=state.radius_ang, core_hole=state.level)
         if state.structure_path.strip():
             spec = replace(spec, source_mode="file_raw", formula_or_path=state.structure_path.strip())
@@ -474,9 +477,10 @@ class TarisTUI(App[None]):
         self._startup_spec = spectroscopy_preset.upper() if spectroscopy_preset else "PED"
         if self._startup_spec not in ("PED", "XAS", "LEED", "AED"):
             self._startup_spec = "PED"
-        self._startup_preset = initial_preset or "Diamond Si"
+        raw_preset = initial_preset or "Si(001) Hemisphere"
+        self._startup_preset = PRESET_ALIASES.get(raw_preset, raw_preset)
         if self._startup_preset not in PRESET_SPECS:
-            self._startup_preset = "Diamond Si"
+            self._startup_preset = "Si(001) Hemisphere"
 
         if self._startup_path:
             ext = pathlib.Path(self._startup_path).suffix.lower()
@@ -842,7 +846,7 @@ class TarisTUI(App[None]):
         tbl_p = self.query_one("#tbl-protos", DataTable)
         tbl_p.add_columns("Proto", "Z", "Elem", "r_MT (Å)", "Count", "V_cons (eV)", "r_s_int (a₀)")
         tbl_r = self.query_one("#tbl-radial", DataTable)
-        tbl_r.add_columns("E (eV)", "l_max", "Re V0 (eV)", "Im V0 (eV)", "max|t_l|", "|E1| (Bohr)", "|E2| (Bohr²)")
+        tbl_r.add_columns("E (eV)", "l_max", "Re V0 (eV)", "Im V0 (eV)", "max|t_l|", "|E1| (Bohr^5/2)", "|E2| (Bohr^7/2)")
 
         gpu_txt = f"CUDA GPU ({taris.gpu_device_info().get('name', 'GPU')})" if taris.gpu_available() else "CPU-only"
         self._log(f"[bold #38bdf8]Taris v{taris.__version__}[/] ready — {gpu_txt}.")
@@ -1012,9 +1016,10 @@ class TarisTUI(App[None]):
     # ── UI Event Handlers ─────────────────────────────────────────────────────
 
     def _load_preset(self, preset_name: str) -> None:
-        if preset_name not in PRESET_SPECS:
+        key = PRESET_ALIASES.get(preset_name, preset_name)
+        if key not in PRESET_SPECS:
             return
-        p_spec, p_ops = PRESET_SPECS[preset_name]
+        p_spec, p_ops = PRESET_SPECS[key]
         self.builder_spec = replace(p_spec)
         self.mod_ops = [ModOp(op.kind, dict(op.params)) for op in p_ops]
         self._apply_spec_to_widgets(self.builder_spec)
@@ -1410,7 +1415,7 @@ class TarisTUI(App[None]):
             f"[bold]l_max:[/] {tm.max_l_global}  "
             f"[bold]V0:[/] {v0_ev.real:.2f}{v0_ev.imag:+.2f}i eV  "
             f"[bold]Unit:[/] {passiv:.1e}  "
-            f"[bold]VRAM:[/] {vram:.1f}M (l>14:{prom})"
+            f"[bold]VRAM:[/] {vram:.1f}M (l>=14:{prom})"
         )
 
         p0_rows = sorted(

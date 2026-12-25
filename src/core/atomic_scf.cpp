@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <limits>
 #include <list>
@@ -76,11 +77,21 @@ struct ScfCache {
             lru.pop_back();
         }
     }
+    void clear() {
+        std::lock_guard<std::mutex> lock(mutex);
+        lru.clear();
+        index.clear();
+    }
 };
 
 ScfCache& scf_cache() {
     static ScfCache cache;
     return cache;
+}
+
+std::atomic<bool>& scf_cache_flag() {
+    static std::atomic<bool> enabled{true};
+    return enabled;
 }
 
 double normalize_signed_zero(double x) {
@@ -600,6 +611,18 @@ bool solve_diis_weights(
 
 }  // namespace
 
+void clear_scf_cache() {
+    scf_cache().clear();
+}
+
+void set_scf_cache_enabled(bool enabled) {
+    scf_cache_flag().store(enabled, std::memory_order_relaxed);
+}
+
+bool scf_cache_enabled() {
+    return scf_cache_flag().load(std::memory_order_relaxed);
+}
+
 AtomSolution solve_atomic_scf(
     int z,
     const char* core_hole,
@@ -608,7 +631,8 @@ AtomSolution solve_atomic_scf(
     bool relativistic,
     double alpha_xalpha,
     int* out_err,
-    double core_hole_fraction) {
+    double core_hole_fraction,
+    bool use_cache) {
     AtomSolution sol{};
     if (!std::isfinite(alpha_xalpha) || alpha_xalpha < 0.0 ||
         !std::isfinite(ionicity) || !std::isfinite(core_hole_fraction)) {
@@ -644,6 +668,8 @@ AtomSolution solve_atomic_scf(
     }
 
     const bool cacheable =
+        use_cache &&
+        scf_cache_enabled() &&
         (z > 0) &&
         std::isfinite(ionicity) &&
         std::isfinite(alpha_xalpha) &&

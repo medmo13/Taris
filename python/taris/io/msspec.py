@@ -70,7 +70,7 @@ def write_tmatrix_tl(
     tl: list[list[np.ndarray]],
     energies_ev: np.ndarray | None = None,
     itl: int = 1,
-    ipot: int = 2,
+    ipot: int = 1,
     lmax_mode: int = 0,
     tl_spin: list[list[np.ndarray]] | None = None,
 ) -> None:

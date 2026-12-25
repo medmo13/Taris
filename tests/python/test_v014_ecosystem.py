@@ -61,25 +61,33 @@ class TestV014Ecosystem(unittest.TestCase):
 
     def test_muffin_tin_modes_overlaps_and_prototypes(self) -> None:
         cu = taris.make_fcc_cluster("Cu", 3.615, 3.8, core_hole_label="2p")
+        mt_ov0 = taris.build_muffintin(cu, mt_mode="overlap", radius_overlapping=0.0)
         mt_norm = taris.build_muffintin(cu, mt_mode="norman", radius_overlapping=0.0)
         mt_touch = taris.build_muffintin(cu, mt_mode="touching", radius_overlapping=0.12)
         mt_afolp = taris.build_muffintin(cu, mt_mode="afolp")
-        # Touching ignores radius_overlapping; AFOLP expands smoothly beyond touching
-        self.assertAlmostEqual(mt_norm.prototypes[0].r_mt_bohr, mt_touch.prototypes[0].r_mt_bohr, places=10)
-        self.assertGreater(mt_afolp.prototypes[0].r_mt_bohr, mt_touch.prototypes[0].r_mt_bohr * 1.05)
+        # Touching ignores radius_overlapping; overlap(0.0) == touching; AFOLP expands smoothly beyond Norman touching
+        self.assertAlmostEqual(mt_ov0.prototypes[0].r_mt_bohr, mt_touch.prototypes[0].r_mt_bohr, places=10)
+        self.assertGreater(mt_afolp.prototypes[0].r_mt_bohr, mt_norm.prototypes[0].r_mt_bohr * 1.05)
 
         # Site-by-site without prototype deduplication
         mt_full = taris.build_muffintin(cu, use_prototypes=False)
         self.assertEqual(mt_full.n_prototypes, cu.n_atoms)
 
-        # Heteronuclear MgO element-specific overlaps
+        # Heteronuclear MgO: equal-overlap mode scales 1:1.12; Norman mode partitions Mg-O bond unequally with r_Mg + r_O == d_NN
         a = 4.212
         pts = np.array([[0.0, 0.0, 0.0], [0.5 * a, 0.0, 0.0], [0.0, 0.5 * a, 0.0], [0.5 * a, 0.5 * a, 0.0]])
         mgo = Cluster(symbols=["Mg", "O", "O", "Mg"], positions_angstrom=pts, absorber_index=0)
-        mt_el = taris.build_muffintin(mgo, element_overlaps={"Mg": 0.0, "O": 0.12})
+        mt_el = taris.build_muffintin(mgo, mt_mode="overlap", element_overlaps={"Mg": 0.0, "O": 0.12})
         rmt_mg = mt_el.prototypes[int(mt_el.atom_to_proto[0])].r_mt_bohr
         rmt_o = mt_el.prototypes[int(mt_el.atom_to_proto[1])].r_mt_bohr
         self.assertAlmostEqual(rmt_o / rmt_mg, 1.12, places=6)
+
+        mt_mgo_norm = taris.build_muffintin(mgo, mt_mode="norman", radius_overlapping=0.0)
+        rn_mg = mt_mgo_norm.prototypes[int(mt_mgo_norm.atom_to_proto[0])].r_mt_bohr
+        rn_o = mt_mgo_norm.prototypes[int(mt_mgo_norm.atom_to_proto[1])].r_mt_bohr
+        d_mgo_bohr = (0.5 * a) / taris.BOHR_TO_ANGSTROM
+        self.assertNotAlmostEqual(rn_mg, rn_o, places=3)
+        self.assertAlmostEqual(rn_mg + rn_o, d_mgo_bohr, places=8)
 
     def test_v0_shift_real_phases_s02_cpu_and_gpu(self) -> None:
         cu = taris.make_fcc_cluster("Cu", 3.615, 3.8, core_hole_label="2p")
@@ -205,6 +213,27 @@ class TestV014Ecosystem(unittest.TestCase):
         res_ase = calc.calculate(ads_cluster_atoms, [300.0])
         self.assertEqual(res_ase.cluster.symbols[0], "O")
         self.assertIsNotNone(res_ase.radial)
+
+        # Flat-top (001) hemisphere invariant for semiconductor surface PED (also verifies conventional cubic hkl)
+        si_slab = surface.make_surface_slab("Si", facet=(0, 0, 1), layers=6, a=5.431, crystalstructure="diamond", vacuum=12.0)
+        si_hemi = surface.carve_surface_cluster(
+            si_slab, radius=5.8, shape="hemisphere", absorber="subsurface", core_hole="2p"
+        )
+        pos_si = si_hemi.get_positions()
+        z_surf = float(si_hemi.info["taris_z_surf_angstrom"])
+        self.assertEqual(tuple(si_hemi.info["taris_facet"]), (0, 0, 1))
+        self.assertAlmostEqual(z_surf, 5.431 / 4.0, places=3)  # exact Si(001) interlayer spacing a/4
+        self.assertTrue(np.all(pos_si[:, 2] <= z_surf + 1e-6))
+        top_mask = np.abs(pos_si[:, 2] - z_surf) < 0.05
+        self.assertGreaterEqual(int(np.sum(top_mask)), 4)
+        hemi_center = np.array([0.0, 0.0, z_surf])
+        self.assertTrue(np.all(np.linalg.norm(pos_si - hemi_center[None, :], axis=1) <= 5.8 + 1e-6))
+        # Wide flat top layer must be at least as wide laterally as any deeper layer
+        top_rho_max = float(np.max(np.linalg.norm(pos_si[top_mask, :2], axis=1)))
+        deep_mask = pos_si[:, 2] < z_surf - 2.0
+        self.assertTrue(np.any(deep_mask))
+        deep_rho_max = float(np.max(np.linalg.norm(pos_si[deep_mask, :2], axis=1)))
+        self.assertGreaterEqual(top_rho_max, deep_rho_max - 1e-6)
 
     def test_descriptors_rotation_invariance_hdf5_nomad_and_trajectory(self) -> None:
         slab = surface.make_surface_slab("Cu", facet=(1, 1, 1), layers=4, a=3.615)

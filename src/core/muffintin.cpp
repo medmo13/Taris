@@ -758,30 +758,48 @@ MuffinTinModel build_muffintin_model_ex(
     std::map<SpeciesKey, int> sp_map;
     std::vector<SpeciesRep> unique_species;
     std::vector<int> site_species(nat, 0);
+    std::vector<int> site_initial_species(nat, -1);
+
+    auto register_species = [&](int z_val, bool crel, double ion_val, const std::string& ch_str, double ch_frac) -> int {
+        const SpeciesKey key{
+            z_val,
+            crel && !ch_str.empty(),
+            ion_val,
+            ch_str,
+            ch_str.empty() ? 0LL : std::llround(ch_frac * 1e6)
+        };
+        auto it = sp_map.find(key);
+        if (it != sp_map.end()) {
+            return it->second;
+        }
+        const int sp_idx = static_cast<int>(unique_species.size());
+        sp_map[key] = sp_idx;
+        unique_species.push_back(SpeciesRep{
+            z_val,
+            crel && !ch_str.empty(),
+            ion_val,
+            ch_str,
+            ch_str.empty() ? 0.0 : ch_frac
+        });
+        return sp_idx;
+    };
+
     for (size_t i = 0; i < nat; ++i) {
         const double ch_frac = sites[i].is_absorber ? sites[i].core_hole_fraction : 1.0;
-        const std::string ch_str = sites[i].is_absorber ? sites[i].core_hole : std::string("");
-        const SpeciesKey key{
+        const std::string ch_str = (sites[i].is_absorber && ch_frac > 0.0) ? sites[i].core_hole : std::string("");
+        site_species[i] = register_species(
             sites[i].z,
             sites[i].charge_relaxation && sites[i].is_absorber,
             sites[i].ionicity,
             ch_str,
-            std::llround(ch_frac * 1e6)
-        };
-        auto it = sp_map.find(key);
-        if (it == sp_map.end()) {
-            const int sp_idx = static_cast<int>(unique_species.size());
-            sp_map[key] = sp_idx;
-            unique_species.push_back(SpeciesRep{
-                sites[i].z,
-                sites[i].charge_relaxation,
-                sites[i].ionicity,
-                ch_str,
-                ch_frac
-            });
-            site_species[i] = sp_idx;
-        } else {
-            site_species[i] = it->second;
+            ch_frac);
+        if (sites[i].z > 0) {
+            if (ch_str.empty()) {
+                site_initial_species[i] = site_species[i];
+            } else if (sites[i].is_absorber) {
+                /* Ensure unperturbed initial-state ground species exists for Final-State-Rule radial integrals */
+                site_initial_species[i] = register_species(sites[i].z, false, sites[i].ionicity, std::string(""), 0.0);
+            }
         }
     }
 
@@ -813,12 +831,160 @@ MuffinTinModel build_muffintin_model_ex(
         }
     }
 
+    /* Precompute O(1) cumulative antiderivative Lowdin tables once per species (reused for Norman & CPU MT) */
+    std::vector<SpeciesLowdinTable> sp_tables(n_species);
+#ifdef _OPENMP
+#pragma omp parallel for schedule(dynamic) if(n_species > 1)
+#endif
+    for (size_t sp = 0; sp < n_species; ++sp) {
+        const auto& at = model.species_atoms[sp];
+        sp_tables[sp] = build_species_lowdin_table(at.r, at.v_coul_ry, at.rho_rad);
+    }
+
     /* 3. Determine muffin-tin and Wigner-Seitz radii per site (Pass 1: real atoms, Pass 2: Z=0 empty spheres) */
     std::vector<double> r_mt_site(nat, 2.5);
     std::vector<double> r_ws_site(nat, 2.5);
+    std::vector<double> r_norm_site(nat, 0.0);
     size_t n_real = 0;
     for (size_t i = 0; i < nat; ++i) {
         if (sites[i].z > 0) ++n_real;
+    }
+
+    /* Genuine Norman (1974/1976) charge-neutrality radius integration:
+     *   int_0^{R_{Norm,i}} rho_{rad,tot,i}(r) dr = N_{e,i}
+     * evaluated in exact FP64 on deduplicated real-atom radial density classes so R_MT is
+     * strictly SO(3)/translation/permutation-invariant and bit-identical across CPU and GPU tiers.
+     */
+    const bool use_norman_partition = (mt_mode == 0 /* Norman */ || mt_mode == 2 /* AFOLP */) && (n_real > 1);
+    if (use_norman_partition) {
+        const double inv_ntol = use_prototypes ? (1.0 / std::max(1e-8, proto_tol_bohr)) : 1.0e7;
+        auto norm_hash_combine = [](uint64_t h, uint64_t v) -> uint64_t {
+            v += 0x9e3779b97f4a7c15ULL;
+            v = (v ^ (v >> 30)) * 0xbf58476d1ce4e5b9ULL;
+            v = (v ^ (v >> 27)) * 0x94d049bb133111ebULL;
+            v = v ^ (v >> 31);
+            return h ^ (v + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2));
+        };
+
+        std::vector<std::vector<std::pair<int, long long>>> real_sigs(nat);
+        std::vector<uint64_t> real_hashes(nat, 0);
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) if(nat >= 32)
+#endif
+        for (size_t i = 0; i < nat; ++i) {
+            if (sites[i].z == 0) continue;
+            auto& sig = real_sigs[i];
+            sig.reserve(std::min<size_t>(n_real, 256));
+            const double* dist_row = dist.data() + i * nat;
+            for (size_t j = 0; j < nat; ++j) {
+                if (i == j || sites[j].z == 0) continue;
+                const double d = dist_row[j];
+                if (d <= 25.0) {
+                    sig.push_back({site_species[j], std::llround(d * inv_ntol)});
+                }
+            }
+            std::sort(sig.begin(), sig.end());
+            uint64_t h = norm_hash_combine(0, static_cast<uint64_t>(site_species[i]));
+            h = norm_hash_combine(h, static_cast<uint64_t>(sig.size()));
+            for (const auto& p : sig) {
+                h = norm_hash_combine(h, static_cast<uint64_t>(p.first));
+                h = norm_hash_combine(h, static_cast<uint64_t>(p.second));
+            }
+            real_hashes[i] = h;
+        }
+
+        std::vector<size_t> norm_reps;
+        std::vector<int> site_to_norm_cls(nat, -1);
+        std::unordered_map<uint64_t, std::vector<int>> nbuckets;
+        nbuckets.reserve(n_real * 2);
+        for (size_t i = 0; i < nat; ++i) {
+            if (sites[i].z == 0) continue;
+            auto& bkt = nbuckets[real_hashes[i]];
+            int matched = -1;
+            for (int cid : bkt) {
+                const size_t rep = norm_reps[static_cast<size_t>(cid)];
+                if (site_species[rep] == site_species[i] && real_sigs[rep] == real_sigs[i]) {
+                    matched = cid;
+                    break;
+                }
+            }
+            if (matched < 0) {
+                const int cid = static_cast<int>(norm_reps.size());
+                norm_reps.push_back(i);
+                bkt.push_back(cid);
+                site_to_norm_cls[i] = cid;
+            } else {
+                site_to_norm_cls[i] = matched;
+            }
+        }
+
+        const size_t n_cls = norm_reps.size();
+        std::vector<double> cls_r_norm(n_cls, 2.5);
+#ifdef _OPENMP
+#pragma omp parallel for schedule(dynamic) if(n_cls > 1)
+#endif
+        for (size_t cid = 0; cid < n_cls; ++cid) {
+            const size_t rep = norm_reps[cid];
+            const auto& at_self = model.species_atoms[static_cast<size_t>(site_species[rep])];
+            const auto& r_vec = at_self.r;
+            const size_t nr_full = r_vec.size();
+            const double q_target = at_self.total_charge;
+            if (nr_full < 4 || q_target <= 0.0) {
+                cls_r_norm[cid] = 0.5 * real_nn_dist[rep];
+                continue;
+            }
+            const double r_search_max = std::min(r_vec.back(), std::max(12.0, 2.5 * real_nn_dist[rep]));
+            size_t nr_n = 0;
+            while (nr_n < nr_full && r_vec[nr_n] <= r_search_max) ++nr_n;
+            nr_n = std::min(nr_full, std::max<size_t>(nr_n + 1, 4));
+
+            std::vector<double> rho_tot(at_self.rho_rad.begin(), at_self.rho_rad.begin() + static_cast<ptrdiff_t>(nr_n));
+            std::vector<double> dummy_v(nr_n, 0.0);
+            const double r_n_max = r_vec[nr_n - 1];
+            const double* dist_row = dist.data() + rep * nat;
+            for (size_t j = 0; j < nat; ++j) {
+                if (j == rep || sites[j].z == 0) continue;
+                const double d = dist_row[j];
+                const auto& tbl_j = sp_tables[static_cast<size_t>(site_species[j])];
+                if (d <= 1e-12 || d > std::min(25.0, r_n_max + tbl_j.r_eff_tail)) continue;
+                lowdin_accumulate_from_table_n(
+                    tbl_j, d, r_vec.data(), nr_n, dummy_v.data(), rho_tot.data());
+            }
+
+            const double h_grid = std::log(r_vec.back() / r_vec.front()) / static_cast<double>(nr_full - 1);
+            double q_cum = (1.0 / 3.0) * r_vec[0] * std::max(0.0, rho_tot[0]);
+            double r_found = r_vec[nr_n - 1];
+            bool found = false;
+            for (size_t k = 0; k + 1 < nr_n; ++k) {
+                const double f0 = r_vec[k] * std::max(0.0, rho_tot[k]);
+                const double f1 = r_vec[k + 1] * std::max(0.0, rho_tot[k + 1]);
+                const double dq = 0.5 * h_grid * (f0 + f1);
+                if (q_cum + dq >= q_target) {
+                    const double rem = std::max(0.0, q_target - q_cum);
+                    double u = 0.0;
+                    if (dq > 1e-30) {
+                        const double disc = std::max(0.0, f0 * f0 + 2.0 * (f1 - f0) * (rem / h_grid));
+                        const double denom = f0 + std::sqrt(disc);
+                        u = (denom > 1e-30) ? ((2.0 * rem / h_grid) / denom) : (rem / dq);
+                        u = std::clamp(u, 0.0, 1.0);
+                    }
+                    r_found = r_vec[k] * std::exp(u * h_grid);
+                    found = true;
+                    break;
+                }
+                q_cum += dq;
+            }
+            if (!found) {
+                r_found = std::clamp(r_found, 0.5 * real_nn_dist[rep], 6.0);
+            }
+            cls_r_norm[cid] = std::max(0.2, r_found);
+        }
+
+        for (size_t i = 0; i < nat; ++i) {
+            if (sites[i].z > 0 && site_to_norm_cls[i] >= 0) {
+                r_norm_site[i] = cls_r_norm[static_cast<size_t>(site_to_norm_cls[i])];
+            }
+        }
     }
 
     auto resolve_eff_overlap = [&](size_t idx, double r_touch_val, double nn_ref) -> double {
@@ -852,13 +1018,30 @@ MuffinTinModel build_muffintin_model_ex(
             r_ws_site[i] = 1.2 * r0;
         } else {
             double r_touch = 0.5 * real_nn_dist[i];
+            if (use_norman_partition && r_norm_site[i] > 0.0) {
+                double min_part = 1e9;
+                const double rni = r_norm_site[i];
+                const double* dist_row = dist.data() + i * nat;
+                for (size_t j = 0; j < nat; ++j) {
+                    if (i == j || sites[j].z == 0) continue;
+                    const double d = dist_row[j];
+                    const double rnj = r_norm_site[j];
+                    if (d > 1e-8 && (rni + rnj) > 1e-12) {
+                        const double cand = d * (rni / (rni + rnj));
+                        if (cand < min_part) min_part = cand;
+                    }
+                }
+                if (min_part < 1e8) {
+                    r_touch = min_part;
+                }
+            }
             if (sites[i].z == 1 && hydrogen_radius_bohr > 0.0) {
                 r_touch = std::min(r_touch, hydrogen_radius_bohr);
             }
             if (sites[i].r_mt_override_bohr > 0.0) {
                 r_mt_site[i] = sites[i].r_mt_override_bohr;
             } else {
-                const double eff_ov = resolve_eff_overlap(i, r_touch, real_nn_dist[i]);
+                const double eff_ov = resolve_eff_overlap(i, r_touch, 2.0 * r_touch);
                 r_mt_site[i] = r_touch * (1.0 + eff_ov);
             }
             r_ws_site[i] = std::max(r_mt_site[i] * 1.15, 0.56 * real_nn_dist[i]);
@@ -1013,12 +1196,14 @@ MuffinTinModel build_muffintin_model_ex(
         pot.z = sites[rep].z;
         pot.is_absorber = sites[rep].is_absorber;
         pot.species_index = sp_idx;
+        pot.initial_species_index = (site_initial_species[rep] >= 0) ? site_initial_species[rep] : sp_idx;
         pot.r_mt_bohr = r_mt_site[rep];
         pot.r_ws_bohr = r_ws_site[rep];
         if (mt_mode == 3 /* NormanCharge */ && pot.z > 0 && real_nn_dist[rep] < 1e8) {
             /* Expand WS cutoff before Step 5 so CPU and GPU superpose rho_rad to the same radius */
             pot.r_ws_bohr = std::max(pot.r_ws_bohr, 0.90 * real_nn_dist[rep] + 0.6);
         }
+        pot.r_norman_bohr = r_norm_site[rep];
         pot.r = at_self.r;
         pot.rho_rad = at_self.rho_rad;
         pot.v_coul_ry = at_self.v_coul_ry;
@@ -1041,16 +1226,6 @@ MuffinTinModel build_muffintin_model_ex(
         if (out_gpu_ms) *out_gpu_ms = tel.mt_gpu_ms;
         if (out_peak_vram_mb) *out_peak_vram_mb = tel.peak_vram_mb;
     } else {
-        /* Precompute O(1) cumulative antiderivative tables and r_eff_tail once per species */
-        std::vector<SpeciesLowdinTable> sp_tables(n_species);
-#ifdef _OPENMP
-#pragma omp parallel for schedule(dynamic) if(n_species > 1)
-#endif
-        for (size_t sp = 0; sp < n_species; ++sp) {
-            const auto& at = model.species_atoms[sp];
-            sp_tables[sp] = build_species_lowdin_table(at.r, at.v_coul_ry, at.rho_rad);
-        }
-
         /* Restrict radial accumulation to r <= max(r_ws, r_mt)*1.1 + 0.3 (+1 safety node) */
         std::vector<size_t> proto_nr_need(n_proto, 0);
         for (size_t pid = 0; pid < n_proto; ++pid) {
@@ -1441,12 +1616,11 @@ MuffinTinModel build_muffintin_model_ex(
         p.v0_coul_plus_x_ry = model.v_cons_ry;
     }
 
-    if (xc == XcType::XAlphaReal) {
-        model.ef_tr_ry = 0.5 * model.v_cons_ry;
-    } else {
-        const double kf_int = std::cbrt(3.0 * kPi * kPi * rocon);
-        model.ef_tr_ry = model.v_cons_ry + kf_int * (kf_int - 2.16 / kPi);
-    }
+    /* model.v_cons_ry already equals vcon_raw + vx_int_re (Coulomb + static exchange);
+     * add interstitial Fermi kinetic energy k_F^2 without double-subtracting exchange!
+     */
+    const double kf_int = std::cbrt(3.0 * kPi * kPi * rocon);
+    model.ef_tr_ry = model.v_cons_ry + kf_int * kf_int;
 
     if (out_err) *out_err = 0;
     return model;

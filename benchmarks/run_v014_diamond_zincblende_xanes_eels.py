@@ -394,23 +394,25 @@ def align_and_score_xanes(
     *,
     e0_guess: float,
     e_fit_rel: tuple[float, float],
-    e_shift_bounds: tuple[float, float] = (-9.0, 9.0),
+    e_shift_bounds: tuple[float, float] = (-6.0, 14.0),
 ) -> dict[str, Any]:
-    """Align simulated continuum threshold E0 against experiment over e_fit_rel by best combined fit."""
-    # Evaluate on dense shifts and choose optimal edge alignment maximizing shape + slope match
-    shifts = np.linspace(e_shift_bounds[0], e_shift_bounds[1], 73)
-    e_lo = max(float(e_exp[0]), e0_guess + e_fit_rel[0])
-    e_hi = min(float(e_exp[-1]), e0_guess + e_fit_rel[1])
-    grid = np.linspace(e_lo, e_hi, 120)
-    ref_g = np.interp(grid, e_exp, mu_exp)
+    """Align simulated continuum threshold E_F,tr against experiment over the valid simulated overlap window."""
+    shifts = np.linspace(e_shift_bounds[0], e_shift_bounds[1], 81)
+    e_lo_req = max(float(e_exp[0]), e0_guess + e_fit_rel[0])
+    e_hi_req = min(float(e_exp[-1]), e0_guess + e_fit_rel[1])
 
     best_score = 1e18
     best = {}
     for sh in shifts:
         e_edge = e0_guess + float(sh)
         e_abs = e_edge + e_kin
-        # Extrapolate cleanly to 0 below continuum threshold
-        sim_g = np.interp(grid, e_abs, mu_sim, left=0.0, right=mu_sim[-1])
+        e_lo = max(e_lo_req, float(e_abs[0]))
+        e_hi = min(e_hi_req, float(e_abs[-1]))
+        if e_hi - e_lo < 25.0:
+            continue
+        grid = np.linspace(e_lo, e_hi, 120)
+        ref_g = np.interp(grid, e_exp, mu_exp)
+        sim_g = np.interp(grid, e_abs, mu_sim)
         rf = compute_rfactors(grid, ref_g, sim_g, v0i=3.5)
         loss = rf["R_P"] + 0.5 * rf["R_2"]
         if loss < best_score:
@@ -650,7 +652,7 @@ def main() -> None:
         exp_mu=mc,
         e0_guess=e0_c,
         e_fit_rel=(2.0, 56.0),
-        e_kin_grid=np.linspace(2.5, 62.0, 42),
+        e_kin_grid=np.linspace(0.5, 62.0, 44),
         gamma_fwhm=0.8,
         sigma_gauss=0.8,
         q_list=[0.05, 3.0, 6.0, 9.0],
@@ -670,7 +672,7 @@ def main() -> None:
         exp_mu=msi,
         e0_guess=e0_si,
         e_fit_rel=(2.0, 64.0),
-        e_kin_grid=np.linspace(2.5, 70.0, 42),
+        e_kin_grid=np.linspace(0.5, 70.0, 44),
         gamma_fwhm=0.9,
         sigma_gauss=0.9,
         q_list=[0.05, 5.0, 10.0, 15.0],
@@ -690,7 +692,7 @@ def main() -> None:
         exp_mu=mga,
         e0_guess=e0_ga,
         e_fit_rel=(2.0, 64.0),
-        e_kin_grid=np.linspace(2.5, 70.0, 42),
+        e_kin_grid=np.linspace(0.5, 70.0, 44),
         gamma_fwhm=1.8,
         sigma_gauss=1.0,
     )
@@ -709,12 +711,15 @@ def main() -> None:
         exp_mu=mzn,
         e0_guess=e0_zn,
         e_fit_rel=(2.0, 64.0),
-        e_kin_grid=np.linspace(2.5, 70.0, 42),
+        e_kin_grid=np.linspace(0.5, 70.0, 44),
         gamma_fwhm=1.7,
         sigma_gauss=1.0,
     )
 
     OUT_JSON.write_text(json.dumps(results, indent=2), encoding="utf-8")
+    pub_dz = REPO_ROOT / "paper" / "pub1_cpc" / "data" / "v014_diamond_zincblende_xanes_eels.json"
+    if pub_dz.parent.exists():
+        pub_dz.write_text(json.dumps(results, indent=2), encoding="utf-8")
     print(f"\nSaved {OUT_JSON}")
 
 

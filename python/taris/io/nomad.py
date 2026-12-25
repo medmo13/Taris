@@ -57,7 +57,7 @@ def render_nomad_schema_yaml() -> str:
           description: 'Angular-momentum cutoff mode (TRUE_KE or IMPOSED).'
         mt_mode:
           type: str
-          description: 'Muffin-tin radius determination rule (norman, touching, voronoi, custom).'
+          description: 'Muffin-tin radius determination rule (norman, touching, afolp, overlap).'
         radius_overlapping:
           type: np.float64
           description: 'Global muffin-tin sphere overlap factor.'
@@ -1021,8 +1021,15 @@ def build_nomad_upload_bundle(
 
 def _http_json(url: str, *, method: str = "GET", headers: dict[str, str] | None = None, data: bytes | None = None, timeout_s: float = 60.0) -> dict[str, Any]:
     req = urllib.request.Request(url, data=data, headers=headers or {}, method=method)
+    parsed_host = (urllib.parse.urlparse(url).hostname or "").lower()
+    is_loopback = parsed_host in {"127.0.0.1", "localhost", "::1"} or parsed_host.startswith("127.")
+    opener = (
+        urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        if is_loopback
+        else urllib.request.build_opener()
+    )
     try:
-        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+        with opener.open(req, timeout=timeout_s) as resp:
             body = resp.read().decode("utf-8")
             return json.loads(body) if body.strip() else {}
     except urllib.error.HTTPError as exc:

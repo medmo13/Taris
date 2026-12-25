@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from collections import Counter
 import math
 from typing import Any, Callable, Mapping, Sequence
 
 import numpy as np
 
-# Curated Tanuma-Powell-Penn (1994) material parameters:
+# Curated Tanuma-Powell-Penn (1991, 1994, 2011) material parameters:
 # (rho_g_cm3, n_valence, molar_mass_g_mol, band_gap_ev)
 TPP2M_MATERIALS: dict[str, tuple[float, float, float, float]] = {
     "Cu": (8.96, 11.0, 63.546, 0.0),
@@ -23,16 +24,23 @@ TPP2M_MATERIALS: dict[str, tuple[float, float, float, float]] = {
     "Cr": (7.19, 6.0, 51.9961, 0.0),
     "Co": (8.90, 9.0, 58.93319, 0.0),
     "C": (2.26, 4.0, 12.011, 0.0),
+    "C_graphite": (2.26, 4.0, 12.011, 0.0),
+    "C_diamond": (3.515, 4.0, 12.011, 5.47),
+    "GaAs": (5.317, 8.0, 144.645, 1.42),
+    "ZnS": (4.09, 8.0, 97.474, 3.68),
     "MgO": (3.58, 8.0, 40.304, 7.8),
     "TiO2": (4.23, 16.0, 79.866, 3.2),
     "SiO2": (2.20, 16.0, 60.084, 9.0),
 }
 
-_ELEMENT_SET_TO_MAT: dict[frozenset[str], str] = {
-    frozenset({"Mg", "O"}): "MgO",
-    frozenset({"Ti", "O"}): "TiO2",
-    frozenset({"Si", "O"}): "SiO2",
-}
+# Binary compound stoichiometry bounds: (element_A, element_B, min_B_per_A, max_B_per_A) -> material_key
+_STOICHIOMETRIC_COMPOUNDS: tuple[tuple[str, str, float, float, str], ...] = (
+    ("Mg", "O", 0.50, 2.00, "MgO"),
+    ("Ti", "O", 1.35, 3.00, "TiO2"),
+    ("Si", "O", 1.35, 3.00, "SiO2"),
+    ("Ga", "As", 0.50, 2.00, "GaAs"),
+    ("Zn", "S", 0.50, 2.00, "ZnS"),
+)
 
 
 def tpp2m_imfp_angstrom(
@@ -63,14 +71,35 @@ def tpp2m_imfp_angstrom(
     return e / np.maximum(denom, 1e-12)
 
 
-def infer_tpp2m_material(symbols: Sequence[str]) -> str | None:
-    uniq = {s.strip() for s in symbols if s.strip() and s.strip().lower() != "x"}
-    if not uniq:
+def infer_tpp2m_material(
+    symbols: Sequence[str],
+    positions_angstrom: np.ndarray | Sequence[Sequence[float]] | None = None,
+) -> str | None:
+    real_syms = [s.strip() for s in symbols if s.strip() and s.strip().lower() != "x"]
+    if not real_syms:
         return None
-    if len(uniq) == 1:
-        sym = next(iter(uniq))
+    counts = Counter(real_syms)
+    if len(counts) == 1:
+        sym = next(iter(counts))
+        if sym == "C" and positions_angstrom is not None:
+            pos_all = np.asarray(positions_angstrom, dtype=np.float64)
+            real_mask = np.array([bool(s.strip() and s.strip().lower() != "x") for s in symbols], dtype=bool)
+            if pos_all.ndim == 2 and pos_all.shape[0] == len(symbols):
+                pos = pos_all[real_mask]
+                if pos.shape[0] >= 2:
+                    dmat = np.linalg.norm(pos[:, None, :] - pos[None, :, :], axis=-1)
+                    np.fill_diagonal(dmat, np.inf)
+                    d_nn = float(np.min(dmat))
+                    if 1.48 <= d_nn <= 1.65:
+                        return "C_diamond"
         return sym if sym in TPP2M_MATERIALS else None
-    return _ELEMENT_SET_TO_MAT.get(frozenset(uniq))
+    if len(counts) == 2:
+        for el_a, el_b, r_lo, r_hi, mat_key in _STOICHIOMETRIC_COMPOUNDS:
+            if el_a in counts and el_b in counts:
+                ratio = float(counts[el_b]) / float(counts[el_a])
+                if r_lo <= ratio <= r_hi:
+                    return mat_key
+    return None
 
 
 def resolve_imfp_angstrom(
@@ -78,6 +107,7 @@ def resolve_imfp_angstrom(
     energies_ev: np.ndarray,
     symbols: Sequence[str],
     imfp_params: Mapping[str, Any] | None = None,
+    positions_angstrom: np.ndarray | Sequence[Sequence[float]] | None = None,
 ) -> np.ndarray | None:
     """Resolve `Calculator(imfp=...)` specification into per-energy IMFP array (Angstroms) or None."""
     if imfp is None:
@@ -90,6 +120,8 @@ def resolve_imfp_angstrom(
             if imfp_params:
                 if "material" in imfp_params:
                     mat_key = str(imfp_params["material"])
+                    alias_map = {"diamond": "C_diamond", "graphite": "C_graphite"}
+                    mat_key = alias_map.get(mat_key.strip().lower(), mat_key)
                     if mat_key not in TPP2M_MATERIALS:
                         raise ValueError(f"Unknown TPP-2M material: {mat_key!r}")
                     rho, nv, mw, eg = TPP2M_MATERIALS[mat_key]
@@ -99,11 +131,11 @@ def resolve_imfp_angstrom(
                     mw = float(imfp_params["molar_mass"])
                     eg = float(imfp_params.get("band_gap_ev", 0.0))
             else:
-                mat_key = infer_tpp2m_material(symbols)
+                mat_key = infer_tpp2m_material(symbols, positions_angstrom=positions_angstrom)
                 if mat_key is None:
                     raise ValueError(
-                        f"Cannot auto-infer TPP-2M parameters for composition {sorted(set(symbols))}; "
-                        "pass imfp_params={'rho_g_cm3': ..., 'n_valence': ..., 'molar_mass': ...}."
+                        f"Cannot auto-infer bulk TPP-2M parameters for composition {dict(Counter(s for s in symbols if s.strip().lower() != 'x'))}; "
+                        "pass imfp_params={'material': ...} or {'rho_g_cm3': ..., 'n_valence': ..., 'molar_mass': ...}."
                     )
                 rho, nv, mw, eg = TPP2M_MATERIALS[mat_key]
             return tpp2m_imfp_angstrom(

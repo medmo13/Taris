@@ -65,14 +65,23 @@ def _bruteforce_carve_oracle(
 
     seen: set[tuple[int, int, int]] = set()
     kept: list[tuple[str, tuple[float, float, float]]] = []
+    ads0 = slab.arrays.get("taris_is_adsorbate")
+    sub_mask = (np.asarray(ads0) == 0) if (ads0 is not None and np.any(np.asarray(ads0) == 0)) else np.ones(len(syms0), dtype=bool)
+    z_surf_slab = float(slab.info["taris_z_surf_angstrom"]) if "taris_z_surf_angstrom" in slab.info else float(np.max(pos0[sub_mask, 2]))
+    r_hemi_center = np.array([r_abs[0], r_abs[1], z_surf_slab], dtype=np.float64)
     for n1 in range(-k0, k0 + 1):
         for n2 in range(-k1, k1 + 1):
             for n3 in r3:
                 shift = n1 * cell[0] + n2 * cell[1] + n3 * cell[2]
                 for i, sym in enumerate(syms0):
-                    rel = (pos0[i] + shift) - r_abs
+                    world_pt = pos0[i] + shift
+                    rel = world_pt - r_abs
                     dist = float(np.linalg.norm(rel))
-                    if shape in ("hemisphere", "sphere"):
+                    if shape == "hemisphere":
+                        ok = float(np.linalg.norm(world_pt - r_hemi_center)) <= radius + 1e-7
+                        if ok and depth is not None:
+                            ok = rel[2] >= -(depth + 1e-7)
+                    elif shape == "sphere":
                         ok = dist <= radius + 1e-7
                         if ok and depth is not None:
                             ok = rel[2] >= -(depth + 1e-7)
@@ -129,9 +138,11 @@ class TestSurfaceCarvingOracle(unittest.TestCase):
             pbc=[True, True, False],
         )
         # Use subsurface index for cubic/hex so upward & downward shapes both contain neighbors
+        cu001_sub = surface._resolve_absorber_index(cubic_slab, "subsurface")
+        cu111_sub = surface._resolve_absorber_index(hex_slab, "subsurface")
         cells = [
-            ("cubic_001", cubic_slab, 2, 3.8),
-            ("hex_111", hex_slab, 2, 3.8),
+            ("cubic_001", cubic_slab, cu001_sub, 3.8),
+            ("hex_111", hex_slab, cu111_sub, 3.8),
             ("skew_2d", skew_slab, 0, 3.1),
         ]
         shape_cases = [
@@ -173,11 +184,12 @@ class TestSurfaceCarvingOracle(unittest.TestCase):
 
         slab = surface.make_surface_slab("Cu", (1, 1, 1), layers=4, a=3.615, repeat=(2, 2, 1))
         # Path 1: per-site array present on slab survives carve and stays aligned to absorber=0
+        sub_idx = surface._resolve_absorber_index(slab, "subsurface")
         slab_arr = slab.copy()
         chf_in = np.full(len(slab_arr), 0.9, dtype=np.float64)
-        chf_in[3] = 0.35
+        chf_in[sub_idx] = 0.35
         slab_arr.arrays["taris_core_hole_fraction"] = chf_in
-        cl_arr = surface.carve_surface_cluster(slab_arr, radius=3.8, absorber=3, as_cluster=True)
+        cl_arr = surface.carve_surface_cluster(slab_arr, radius=3.8, absorber=sub_idx, as_cluster=True)
         self.assertEqual(cl_arr.absorber_index, 0)
         self.assertIsNotNone(cl_arr.core_hole_fraction)
         self.assertAlmostEqual(float(cl_arr.core_hole_fraction[0]), 0.35, places=12)
@@ -565,8 +577,8 @@ class TestTuiContractsAndSubprocessExport(unittest.TestCase):
 
         cu_spec, cu_ops = PRESET_SPECS["Cu(111)+O Hemisphere"]
         cu_spec = replace(cu_spec, radius_ang=3.8)
-        si_spec, si_ops = PRESET_SPECS["Diamond Si"]
-        si_spec = replace(si_spec, radius_ang=3.6)
+        si_spec, si_ops = PRESET_SPECS["Si(001) Hemisphere"]
+        si_spec = replace(si_spec, radius_ang=4.2)
         si_ops = list(si_ops) + [
             ModOp(
                 "voronoi_es",
