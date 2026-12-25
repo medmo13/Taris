@@ -93,24 +93,36 @@ def main() -> None:
     e4 = np.linspace(80.0, 400.0, 17)
     res4 = taris.Calculator(config=cfg4).calculate(bo_gaas.best_cluster, e4, level="3d")
 
+    si_emt_base = float(bo_si.baseline_metrics["interstitial_std_ev"])
+    si_emt_best = float(bo_si.best_metrics["interstitial_std_ev"])
+    ga_emt_base = float(bo_gaas.baseline_metrics["interstitial_std_ev"])
+    ga_emt_best = float(bo_gaas.best_metrics["interstitial_std_ev"])
+
     entries = [
         ("cu001_2p_ped", res1, "Cu(001) 42-atom cluster, 2p PED, scalar-relativistic Hedin-Lundqvist (100-1200 eV)"),
         ("cu111_1s_xas", res2, "Cu(fcc) 55-atom cluster, 1s XAS with built-in TPP-2M optical damping (50-1000 eV)"),
-        ("si_diamond_2p_bo_es", res3, f"Diamond Si 2p PED + 10 Bayesian-optimized Z=0 empty spheres (E_MT {bo_si.baseline_loss:.2f} -> {bo_si.best_loss:.2f} eV)"),
-        ("gaas_zb_3d_bo_es", res4, f"Zincblende GaAs 3d PED + 10 Bayesian-optimized Z=0 empty spheres (E_MT {bo_gaas.baseline_loss:.2f} -> {bo_gaas.best_loss:.2f} eV)"),
+        ("si_diamond_2p_bo_es", res3, f"Diamond Si 2p PED + 10 Bayesian-optimized Z=0 empty spheres (E_MT {si_emt_base:.2f} -> {si_emt_best:.2f} eV)"),
+        ("gaas_zb_3d_bo_es", res4, f"Zincblende GaAs 3d PED + 10 Bayesian-optimized Z=0 empty spheres (E_MT {ga_emt_base:.2f} -> {ga_emt_best:.2f} eV)"),
     ]
     manifest = nomad_io.build_nomad_upload_bundle(
         entries,
         zip_path,
-        bundle_title="Taris v0.1.6 Reference Calculations (PED, XAS/TPP-2M, BO Empty Spheres)",
+        bundle_title=f"Taris v{taris.version()} Reference Calculations (PED, XAS/TPP-2M, BO Empty Spheres)",
         include_full_tensors=True,
         include_potentials=True,
     )
+    manifest["bo_emt_ev"] = {
+        "si_diamond_2p_bo_es": {"baseline_ev": si_emt_base, "best_ev": si_emt_best, "baseline_loss": float(bo_si.baseline_loss), "best_loss": float(bo_si.best_loss)},
+        "gaas_zb_3d_bo_es": {"baseline_ev": ga_emt_base, "best_ev": ga_emt_best, "baseline_loss": float(bo_gaas.baseline_loss), "best_loss": float(bo_gaas.best_loss)},
+    }
     manifest["bo_losses"] = {
-        "si_diamond_2p_bo_es": {"baseline_ev": float(bo_si.baseline_loss), "best_ev": float(bo_si.best_loss)},
-        "gaas_zb_3d_bo_es": {"baseline_ev": float(bo_gaas.baseline_loss), "best_ev": float(bo_gaas.best_loss)},
+        "si_diamond_2p_bo_es": {"baseline_ev": si_emt_base, "best_ev": si_emt_best},
+        "gaas_zb_3d_bo_es": {"baseline_ev": ga_emt_base, "best_ev": ga_emt_best},
     }
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    pub_manifest = REPO_ROOT / "paper" / "pub1_cpc" / "data" / "taris_nomad_showcase_manifest.json"
+    if pub_manifest.parent.exists():
+        pub_manifest.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     print(f"Wrote {zip_path} ({manifest['zip_bytes']} bytes, {manifest['n_entries']} entries)")
     print(json.dumps(manifest, indent=2))
 

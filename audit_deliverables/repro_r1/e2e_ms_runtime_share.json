@@ -1,0 +1,86 @@
+{
+  "edac_2d_stereogram_scaling_e2e": [
+    {
+      "solver": "EDAC (-O3 -march=native, 39x60 2D stereogram, order 4)",
+      "radius_ang": 5.2,
+      "disordered": false,
+      "n_atoms": 49,
+      "n_prototypes": 13,
+      "taris_gpu_calc_s": 0.18349656200007303,
+      "taris_gpu_gen_export_s": 0.2078910399977758,
+      "edac_ms_s": 19.801440850998915,
+      "taris_e2e_total_s": 20.00933189099669,
+      "taris_single_site_share_pct": 1.03897042205251,
+      "ms_share_pct": 98.96102957794749,
+      "edac_native_total_s": 25.208475322000595,
+      "e2e_speedup_vs_native": 1.2598359335197638
+    },
+    {
+      "solver": "EDAC (-O3 -march=native, 39x60 2D stereogram, order 4)",
+      "radius_ang": 7.2,
+      "disordered": false,
+      "n_atoms": 110,
+      "n_prototypes": 25,
+      "taris_gpu_calc_s": 0.13738888000079896,
+      "taris_gpu_gen_export_s": 0.15463167400230304,
+      "edac_ms_s": 28.18078722499922,
+      "taris_e2e_total_s": 28.335418899001525,
+      "taris_single_site_share_pct": 0.5457186800501189,
+      "ms_share_pct": 99.45428131994989,
+      "edac_native_total_s": 80.59642897699814,
+      "e2e_speedup_vs_native": 2.844370477255876
+    },
+    {
+      "solver": "EDAC (-O3 -march=native, 39x60 2D stereogram, order 4)",
+      "radius_ang": 8.5,
+      "disordered": false,
+      "n_atoms": 173,
+      "n_prototypes": 39,
+      "taris_gpu_calc_s": 0.10309064200191642,
+      "taris_gpu_gen_export_s": 0.1591685690000304,
+      "edac_ms_s": 118.39622880000024,
+      "taris_e2e_total_s": 118.55539736900027,
+      "taris_single_site_share_pct": 0.13425670406605175,
+      "ms_share_pct": 99.86574329593395,
+      "edac_native_total_s": 93.12359509699672,
+      "e2e_speedup_vs_native": 0.7854859176689544
+    }
+  ],
+  "kkr_fms_63site_42e_xanes_e2e": {
+    "solver": "ExactKKRSolver FMS (O(N^3) dense LU, lmax=3, 42 energies)",
+    "n_sites": 63,
+    "n_prototypes": 8,
+    "taris_cpu_omp_s": 1.4897053230015445,
+    "kkr_fms_s": 54.764223031001166,
+    "total_s": 56.25392835400271,
+    "taris_share_pct": 2.6481800766462302,
+    "fms_share_pct": 97.35181992335377
+  },
+  "edac_compiler_flag_O2_vs_O3_native": {
+    "edac_O2_generic_median_s": 12.627356416000111,
+    "edac_O3_march_native_median_s": 23.420000124999206,
+    "O2_handicap_ratio": 0.5391697843127377
+  },
+  "archived_b1_b2_b3_shares": {
+    "B1_msspec_40at_1e_theta": {
+      "native_gen_share_pct": 93.85406634523932,
+      "taris_gpu_gen_share_pct": 16.37204629569313,
+      "e2e_speedup": 13.922650053671425
+    },
+    "B1_msspec_40at_21e_1angle": {
+      "native_gen_share_pct": 88.09222226832438,
+      "taris_gpu_gen_share_pct": 9.026557927015812,
+      "e2e_speedup": 10.247741743003399
+    },
+    "B2_edac_50at_1e_theta": {
+      "native_gen_share_pct": 23.0020290103957,
+      "taris_gpu_gen_share_pct": 4.145084914679144,
+      "e2e_speedup": 1.2346992704852722
+    },
+    "B3_mscd_26e_arpefs": {
+      "taris_omp_gen_share_pct": 4.420837505464519,
+      "taris_gpu_gen_share_pct": 7.604001457739854,
+      "e2e_speedup_omp": 1.0701722648725736
+    }
+  }
+}

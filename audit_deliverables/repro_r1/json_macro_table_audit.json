@@ -1,0 +1,635 @@
+{
+  "total_lines_numbers_tex": 418,
+  "total_macros_numbers_tex": 415,
+  "make_pub1_artifacts_audit": {
+    "generated_macro_count": 366,
+    "hand_appended_or_missing_macros_count": 49,
+    "hand_appended_or_missing_macros": [
+      "WarmScaleLoadMin",
+      "WarmScaleLoadMax",
+      "CudaInitMinMs",
+      "CudaInitMaxMs",
+      "CudaInitFpThreeTwoMinMs",
+      "CudaInitFpThreeTwoMaxMs",
+      "WsCuOneTMs",
+      "WsCuOmpMs",
+      "WsCuOmpSpOneT",
+      "WsCuFpSixFourMs",
+      "WsCuFpThreeTwoMs",
+      "WsCuFpThreeTwoSpOneT",
+      "WsNFiftyFpThreeTwoMs",
+      "WsNFiftyFpThreeTwoSpOneT",
+      "WsNFiftyFpThreeTwoSpOmp",
+      "WsNFiftyVram",
+      "WsNTwoHFpThreeTwoMs",
+      "WsNTwoHFpThreeTwoSpOneT",
+      "WsNTwoHFpThreeTwoSpOmp",
+      "WsNTwoHVram",
+      "WsNFiveHOneTMs",
+      "WsNFiveHOmpMs",
+      "WsNFiveHFpThreeTwoMs",
+      "WsNFiveHFpThreeTwoSpOneT",
+      "WsNFiveHFpThreeTwoSpOmp",
+      "WsNFiveHVram",
+      "WsNFiveHPromMix",
+      "WsNThouTenEOneTMs",
+      "WsNThouTenEOmpMs",
+      "WsNThouTenEFpThreeTwoMs",
+      "WsNThouTenEFpThreeTwoSpOneT",
+      "WsNThouTenEFpThreeTwoSpOmp",
+      "WsNThouTenEVram",
+      "WsNThouTenEPromMix",
+      "WsNThouTwentyEOneTMs",
+      "WsNThouTwentyEOmpMs",
+      "WsNThouTwentyEFpThreeTwoMs",
+      "WsNThouTwentyEFpThreeTwoSpOneT",
+      "WsNThouTwentyEFpThreeTwoSpOmp",
+      "WsNThouTwentyEVram",
+      "WsNThouTwentyEPromMix",
+      "WsNThouTwentyEMaxVramAll",
+      "WsNThouTwentyERssFpOneSix",
+      "WsNThouOneEFpThreeTwoMs",
+      "WsNThouOneEFpThreeTwoSpOneT",
+      "WsNThouOneEFpThreeTwoSpOmp",
+      "WsFpThreeTwoMaxDt",
+      "MFourOneDRP",
+      "EsEelsSiModeARP"
+    ],
+    "mismatched_macros": [
+      {
+        "macro": "TarisVer",
+        "numbers_tex": "0.1.7",
+        "generated": "0.1.6"
+      }
+    ],
+    "table_regeneration_check": {
+      "main_crosscode_speed_table.tex": "DIFFERS (orig=3007 B vs gen=2191 B)",
+      "main_perf_table.tex": "IDENTICAL",
+      "si_crosscode_table.tex": "IDENTICAL",
+      "si_perf_table.tex": "DIFFERS (orig=3517 B vs gen=3141 B)",
+      "si_pure_upstream_table.tex": "DIFFERS (orig=10913 B vs gen=9778 B)",
+      "si_tier0_table.tex": "DIFFERS (orig=1023 B vs gen=1024 B)",
+      "si_warm_perf_table.tex": "IDENTICAL"
+    }
+  },
+  "tail_macros_verification": {
+    "WarmScaleLoadMin": {
+      "actual": "2.40",
+      "expected": "2.40",
+      "match": true
+    },
+    "WarmScaleLoadMax": {
+      "actual": "3.39",
+      "expected": "3.39",
+      "match": true
+    },
+    "CudaInitMinMs": {
+      "actual": "110",
+      "expected": "110",
+      "match": true
+    },
+    "CudaInitMaxMs": {
+      "actual": "188",
+      "expected": "188",
+      "match": true
+    },
+    "CudaInitFpThreeTwoMinMs": {
+      "actual": "147",
+      "expected": "147",
+      "match": true
+    },
+    "CudaInitFpThreeTwoMaxMs": {
+      "actual": "154",
+      "expected": "154",
+      "match": true
+    },
+    "WsCuOneTMs": {
+      "actual": "81.1",
+      "expected": "81.1",
+      "match": true
+    },
+    "WsCuOmpMs": {
+      "actual": "17.3",
+      "expected": "17.3",
+      "match": true
+    },
+    "WsCuOmpSpOneT": {
+      "actual": "4.70",
+      "expected": "4.70",
+      "match": true
+    },
+    "WsCuFpSixFourMs": {
+      "actual": "49.8",
+      "expected": "49.8",
+      "match": true
+    },
+    "WsCuFpThreeTwoMs": {
+      "actual": "51.0",
+      "expected": "51.0",
+      "match": true
+    },
+    "WsCuFpThreeTwoSpOneT": {
+      "actual": "1.59",
+      "expected": "1.59",
+      "match": true
+    },
+    "WsNFiftyFpThreeTwoMs": {
+      "actual": "14.8",
+      "expected": "14.8",
+      "match": true
+    },
+    "WsNFiftyFpThreeTwoSpOneT": {
+      "actual": "7.25",
+      "expected": "7.25",
+      "match": true
+    },
+    "WsNFiftyFpThreeTwoSpOmp": {
+      "actual": "1.33",
+      "expected": "1.33",
+      "match": true
+    },
+    "WsNFiftyVram": {
+      "actual": "7.5",
+      "expected": "7.5",
+      "match": true
+    },
+    "WsNTwoHFpThreeTwoMs": {
+      "actual": "48.5",
+      "expected": "48.5",
+      "match": true
+    },
+    "WsNTwoHFpThreeTwoSpOneT": {
+      "actual": "7.54",
+      "expected": "7.54",
+      "match": true
+    },
+    "WsNTwoHFpThreeTwoSpOmp": {
+      "actual": "1.46",
+      "expected": "1.46",
+      "match": true
+    },
+    "WsNTwoHVram": {
+      "actual": "24.2",
+      "expected": "24.2",
+      "match": true
+    },
+    "WsNFiveHOneTMs": {
+      "actual": "733.5",
+      "expected": "733.5",
+      "match": true
+    },
+    "WsNFiveHOmpMs": {
+      "actual": "149.5",
+      "expected": "149.5",
+      "match": true
+    },
+    "WsNFiveHFpThreeTwoMs": {
+      "actual": "70.2",
+      "expected": "70.2",
+      "match": true
+    },
+    "WsNFiveHFpThreeTwoSpOneT": {
+      "actual": "10.45",
+      "expected": "10.45",
+      "match": true
+    },
+    "WsNFiveHFpThreeTwoSpOmp": {
+      "actual": "2.13",
+      "expected": "2.13",
+      "match": true
+    },
+    "WsNFiveHVram": {
+      "actual": "57.5",
+      "expected": "57.5",
+      "match": true
+    },
+    "WsNFiveHPromMix": {
+      "actual": "46\\,171",
+      "expected": "46\\,171",
+      "match": true
+    },
+    "WsNThouTenEOneTMs": {
+      "actual": "1850.0",
+      "expected": "1850.0",
+      "match": true
+    },
+    "WsNThouTenEOmpMs": {
+      "actual": "343.7",
+      "expected": "343.7",
+      "match": true
+    },
+    "WsNThouTenEFpThreeTwoMs": {
+      "actual": "171.6",
+      "expected": "171.6",
+      "match": true
+    },
+    "WsNThouTenEFpThreeTwoSpOneT": {
+      "actual": "10.78",
+      "expected": "10.78",
+      "match": true
+    },
+    "WsNThouTenEFpThreeTwoSpOmp": {
+      "actual": "2.00",
+      "expected": "2.00",
+      "match": true
+    },
+    "WsNThouTenEVram": {
+      "actual": "113.0",
+      "expected": "113.0",
+      "match": true
+    },
+    "WsNThouTenEPromMix": {
+      "actual": "92\\,274",
+      "expected": "92\\,274",
+      "match": true
+    },
+    "WsNThouTwentyEOneTMs": {
+      "actual": "2801.1",
+      "expected": "2801.1",
+      "match": true
+    },
+    "WsNThouTwentyEOmpMs": {
+      "actual": "631.0",
+      "expected": "631.0",
+      "match": true
+    },
+    "WsNThouTwentyEFpThreeTwoMs": {
+      "actual": "340.8",
+      "expected": "340.8",
+      "match": true
+    },
+    "WsNThouTwentyEFpThreeTwoSpOneT": {
+      "actual": "8.22",
+      "expected": "8.22",
+      "match": true
+    },
+    "WsNThouTwentyEFpThreeTwoSpOmp": {
+      "actual": "1.85",
+      "expected": "1.85",
+      "match": true
+    },
+    "WsNThouTwentyEVram": {
+      "actual": "191.8",
+      "expected": "191.8",
+      "match": true
+    },
+    "WsNThouTwentyEPromMix": {
+      "actual": "186\\,149",
+      "expected": "186\\,149",
+      "match": true
+    },
+    "WsNThouTwentyEMaxVramAll": {
+      "actual": "466.4",
+      "expected": "466.4",
+      "match": true
+    },
+    "WsNThouTwentyERssFpOneSix": {
+      "actual": "994.2",
+      "expected": "994.2",
+      "match": true
+    },
+    "WsNThouOneEFpThreeTwoMs": {
+      "actual": "64.9",
+      "expected": "64.9",
+      "match": true
+    },
+    "WsNThouOneEFpThreeTwoSpOneT": {
+      "actual": "3.33",
+      "expected": "3.33",
+      "match": true
+    },
+    "WsNThouOneEFpThreeTwoSpOmp": {
+      "actual": "1.12",
+      "expected": "1.12",
+      "match": true
+    },
+    "WsFpThreeTwoMaxDt": {
+      "actual": "4.11\\times 10^{-6}",
+      "expected": "4.11\\times 10^{-6}",
+      "match": true
+    },
+    "MFourOneDRP": {
+      "actual": "0.0762",
+      "expected": "0.0762",
+      "match": true
+    },
+    "EsEelsSiModeARP": {
+      "actual": "0.4459",
+      "expected": "0.4459",
+      "match": true
+    }
+  },
+  "z103_json_vs_supp": {
+    "json_max_charge_err": 8.814944010282488e-07,
+    "json_max_orb_norm_err": 8.011955499043211e-08,
+    "supp_figS2_caption_charge": "8.81e-7",
+    "supp_figS2_caption_orb": "8.01e-8"
+  },
+  "es_json_details": {
+    "si_ped": {
+      "n_real": 35,
+      "n_es": 10,
+      "base_loss": 2.323694279353318,
+      "best_loss": 1.6180352604632746,
+      "base_interstitial_std_ev": 5.098582838059953,
+      "best_interstitial_std_ev": 3.219359114723157,
+      "base_void_pct": 62.416666666666664,
+      "best_void_pct": 27.666666666666668
+    },
+    "gaas_ped": {
+      "n_real": 29,
+      "n_es": 10,
+      "base_loss": 2.170103598313041,
+      "best_loss": 1.0306619758245095,
+      "base_interstitial_std_ev": 4.5353107949391225,
+      "best_interstitial_std_ev": 1.9663369706060145,
+      "base_void_pct": 65.83333333333333,
+      "best_void_pct": 19.583333333333332
+    },
+    "cu_arpefs": {
+      "mode_a_n_es": 0,
+      "mode_a_base_loss": 0.826924910299212,
+      "mode_a_best_loss": 0.6919563248384255,
+      "mode_b_best_params": {
+        "r_min": 1.3,
+        "es_overlap": 0.00652598429845493,
+        "at_overlap": 0.0,
+        "v0_shift_ev": -4.0
+      },
+      "rf_nat_vs_exp": {
+        "R_P": 0.47008937744141754,
+        "R_1": 0.7407982962835347,
+        "R_2": 0.507860076521087,
+        "pearson_r": 0.7015420154171558
+      },
+      "rf_def_vs_exp": {
+        "R_P": 0.5339021882770306,
+        "R_1": 0.7879229704310412,
+        "R_2": 0.6306179421358823,
+        "pearson_r": 0.6112447062786645
+      },
+      "rf_bo_vs_exp": {
+        "R_P": 0.4770613499660491,
+        "R_1": 0.6993162237808777,
+        "R_2": 0.49366572615813453,
+        "pearson_r": 0.7116114706010281
+      }
+    },
+    "s_ni001": {
+      "n_real": 33,
+      "surf_bo_n_es": 3,
+      "surf_bo_base_emt": 9.079712714637925,
+      "surf_bo_best_emt": 4.72937219486248,
+      "mscd_best_params": {
+        "r_min": 1.3,
+        "es_overlap": 0.021015068389088967,
+        "at_overlap": 0.0,
+        "v0_shift_ev": 1.240211475629061
+      },
+      "rf_nat_vs_exp": {
+        "R_P": 0.794777842484476,
+        "R_1": 1.1815924030651117,
+        "R_2": 1.4674835723433703,
+        "pearson_r": 0.17437486233719052
+      },
+      "rf_def_vs_exp": {
+        "R_P": 0.7766587713302423,
+        "R_1": 1.2112591284642447,
+        "R_2": 1.458467939609647,
+        "pearson_r": 0.20731839942032443
+      },
+      "rf_bo_vs_exp": {
+        "R_P": 0.766612779961021,
+        "R_1": 1.2316448258924266,
+        "R_2": 1.4303716327151337,
+        "pearson_r": 0.21596369093790693
+      }
+    },
+    "dz_xanes_eels": {
+      "diamond_c": {
+        "n_real": 47,
+        "n_es_mode_a": 16,
+        "n_es_mode_b": 0,
+        "emt_no_es_ev": 7.235676914812275,
+        "emt_mode_a_ev": 3.8187358523733,
+        "void_no_es": 0.64,
+        "void_mode_a": 0.32666666666666666,
+        "mode_b_params": {
+          "r_min": 0.7561713414298108,
+          "es_overlap": 0.01623381970680922,
+          "at_overlap": 0.16,
+          "v0_shift_ev": 0.798718650931467
+        },
+        "rp_no_es": 0.1882973400491398,
+        "r_no_es": 0.9039366671928294,
+        "rp_mode_a": 0.27405086604535533,
+        "r_mode_a": 0.6962263678084425,
+        "rp_mode_b": 0.2381009339954803,
+        "r_mode_b": 0.7845913556232008
+      },
+      "diamond_si": {
+        "n_real": 47,
+        "n_es_mode_a": 16,
+        "n_es_mode_b": 12,
+        "emt_no_es_ev": 4.913991960517699,
+        "emt_mode_a_ev": 2.5327718752417225,
+        "void_no_es": 0.64,
+        "void_mode_a": 0.3308333333333333,
+        "mode_b_params": {
+          "r_min": 1.2712626552365318,
+          "es_overlap": -0.05,
+          "at_overlap": 0.0,
+          "v0_shift_ev": -0.06844899847910213
+        },
+        "rp_no_es": 0.13210139637143223,
+        "r_no_es": 0.7791373241750217,
+        "rp_mode_a": 0.4459067066053237,
+        "r_mode_a": 0.6015203354621781,
+        "rp_mode_b": 0.11827693592426784,
+        "r_mode_b": 0.7955856439091119
+      },
+      "zb_gaas": {
+        "n_real": 47,
+        "n_es_mode_a": 16,
+        "n_es_mode_b": 16,
+        "emt_no_es_ev": 4.547010797510425,
+        "emt_mode_a_ev": 2.388930692659936,
+        "void_no_es": 0.64,
+        "void_mode_a": 0.3308333333333333,
+        "mode_b_params": {
+          "r_min": 1.1302331569055166,
+          "es_overlap": 0.15999999999999998,
+          "at_overlap": 0.0064,
+          "v0_shift_ev": 2.1428571428571423
+        },
+        "rp_no_es": 0.0919499251926213,
+        "r_no_es": 0.9169405567104151,
+        "rp_mode_a": 0.05359191864905926,
+        "r_mode_a": 0.9363228017616847,
+        "rp_mode_b": 0.06736186976198325,
+        "r_mode_b": 0.9296856621030621
+      },
+      "zb_zns": {
+        "n_real": 47,
+        "n_es_mode_a": 16,
+        "n_es_mode_b": 16,
+        "emt_no_es_ev": 4.509100306634472,
+        "emt_mode_a_ev": 2.3620929059568785,
+        "void_no_es": 0.64,
+        "void_mode_a": 0.3016666666666667,
+        "mode_b_params": {
+          "r_min": 0.45,
+          "es_overlap": 0.0037415608296333114,
+          "at_overlap": 0.10605233967795892,
+          "v0_shift_ev": 2.149845652115504
+        },
+        "rp_no_es": 0.5228864337088646,
+        "r_no_es": 0.5501556439357765,
+        "rp_mode_a": 0.48127766029672675,
+        "r_mode_a": 0.3484782241912494,
+        "rp_mode_b": 0.20736616727515614,
+        "r_mode_b": 0.8071541293105505
+      }
+    },
+    "nomad_manifest": {
+      "bundle_title": "Taris v0.1.6 Reference Calculations (PED, XAS/TPP-2M, BO Empty Spheres)",
+      "zip_path": "/home/mohammed/Desktop/REAL-WORK/MsSpec_SE_fast/Taris/benchmarks/taris_nomad_showcase.zip",
+      "zip_bytes": 1866429,
+      "schema_file": "taris.schema.archive.yaml",
+      "n_entries": 4,
+      "entries": [
+        {
+          "name": "cu001_2p_ped",
+          "formula": "Cu34",
+          "spectroscopy": "PED",
+          "level": "2p",
+          "n_energies": 23,
+          "n_atoms": 34,
+          "n_empty_spheres": 0,
+          "n_features": 55,
+          "h5_bytes": 616628,
+          "archive_json_bytes": 1515287,
+          "extxyz_bytes": 2284
+        },
+        {
+          "name": "cu111_1s_xas",
+          "formula": "Cu55",
+          "spectroscopy": "XAS",
+          "level": "1s",
+          "n_energies": 20,
+          "n_atoms": 55,
+          "n_empty_spheres": 0,
+          "n_features": 55,
+          "h5_bytes": 350853,
+          "archive_json_bytes": 746933,
+          "extxyz_bytes": 3607
+        },
+        {
+          "name": "si_diamond_2p_bo_es",
+          "formula": "Si29X10",
+          "spectroscopy": "PED",
+          "level": "2p",
+          "n_energies": 18,
+          "n_atoms": 39,
+          "n_empty_spheres": 10,
+          "n_features": 55,
+          "h5_bytes": 353599,
+          "archive_json_bytes": 617825,
+          "extxyz_bytes": 2885
+        },
+        {
+          "name": "gaas_zb_3d_bo_es",
+          "formula": "As16Ga13X10",
+          "spectroscopy": "PED",
+          "level": "3d",
+          "n_energies": 17,
+          "n_atoms": 39,
+          "n_empty_spheres": 10,
+          "n_features": 55,
+          "h5_bytes": 353841,
+          "archive_json_bytes": 613484,
+          "extxyz_bytes": 2885
+        }
+      ],
+      "files": [
+        "taris.schema.archive.yaml",
+        "cu001_2p_ped.archive.json",
+        "cu001_2p_ped.h5",
+        "cu001_2p_ped.extxyz",
+        "cu111_1s_xas.archive.json",
+        "cu111_1s_xas.h5",
+        "cu111_1s_xas.extxyz",
+        "si_diamond_2p_bo_es.archive.json",
+        "si_diamond_2p_bo_es.h5",
+        "si_diamond_2p_bo_es.extxyz",
+        "gaas_zb_3d_bo_es.archive.json",
+        "gaas_zb_3d_bo_es.h5",
+        "gaas_zb_3d_bo_es.extxyz",
+        "README_NOMAD.md"
+      ],
+      "taris_version": "0.1.6",
+      "bo_losses": {
+        "si_diamond_2p_bo_es": {
+          "baseline_ev": 2.191963267288285,
+          "best_ev": 1.1426167135215866
+        },
+        "gaas_zb_3d_bo_es": {
+          "baseline_ev": 2.1702891846217076,
+          "best_ev": 1.026141440874495
+        }
+      }
+    }
+  },
+  "json_versions_and_metadata": {
+    "pub1_benchmark_protocol": {
+      "cpu_model": "13th Gen Intel(R) Core(TM) i7-13700H",
+      "physical_cores": 14,
+      "logical_threads": 20,
+      "ram_gb": 30.5,
+      "kernel": "7.0.0-48-generic",
+      "python": "3.14.4",
+      "gpp_version": "g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+      "nvcc_version": "Build cuda_12.4.r12.4/compiler.34097967_0",
+      "gpu_device": {
+        "available": true,
+        "name": "NVIDIA RTX A500 Laptop GPU",
+        "sm_major": 8,
+        "sm_minor": 6,
+        "vram_mb": 3772.75
+      },
+      "taris_version": "0.1.6"
+    },
+    "warm_scaling_results": {
+      "cpu_model": "13th Gen Intel(R) Core(TM) i7-13700H",
+      "physical_cores": 14,
+      "logical_threads": 20,
+      "ram_gb": 30.5,
+      "kernel": "7.0.0-48-generic",
+      "python": "3.14.4",
+      "gpp_version": "g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+      "nvcc_version": "Build cuda_12.4.r12.4/compiler.34097967_0",
+      "gpu_device": {
+        "available": true,
+        "name": "NVIDIA RTX A500 Laptop GPU",
+        "sm_major": 8,
+        "sm_minor": 6,
+        "vram_mb": 3772.75
+      },
+      "taris_version": "0.1.7"
+    },
+    "pub1_imfp_v013_ver": "0.1.3",
+    "v012_gpu_results_ver": "0.1.2",
+    "pure_upstream_meta": {
+      "host_cpu": "13th Gen Intel Core i7-13700H (14 physical cores, 20 threads, AVX2+FMA, OpenBLAS)",
+      "host_gpu": "NVIDIA RTX A500 Laptop GPU (sm_86, 3.68 GiB VRAM, 1:64 FP64:FP32 consumer ratio, TF32/FP16 Tensor Cores)",
+      "reps": 3,
+      "ncores": 14,
+      "pure_msspec_src": "/home/mohammed/Desktop/REAL-WORK/phagen&msspec/standard/msspec_python3/src",
+      "pure_edac_bin": "/tmp/pure_upstream_bins/edac_pure",
+      "pure_mscd_bin": "/home/mohammed/Desktop/REAL-WORK/MsSpec_SE_fast/review/work/thirdparty/mscd/build/mscd",
+      "pure_feff6l_bin": "/tmp/pure_upstream_bins/feff6l_pure",
+      "pure_feff10_seq": "/tmp/pure_upstream_bins/feff10_build/bin/Seq",
+      "pure_feff10_mpi": "/tmp/pure_upstream_bins/feff10_mpi_build/bin/MPI"
+    }
+  }
+}

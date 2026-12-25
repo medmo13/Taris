@@ -1,7 +1,7 @@
 {
-  "bundle_title": "Taris v0.1.6 Reference Calculations (PED, XAS/TPP-2M, BO Empty Spheres)",
-  "zip_path": "/home/mohammed/Desktop/REAL-WORK/MsSpec_SE_fast/Taris/benchmarks/taris_nomad_showcase.zip",
-  "zip_bytes": 1866429,
+  "bundle_title": "Taris v0.1.7 Reference Calculations (PED, XAS/TPP-2M, BO Empty Spheres)",
+  "zip_path": "/home/mohammed/Desktop/REAL-WORK/MsSpec_SE_fast/Taris_cpc_audit/benchmarks/taris_nomad_showcase.zip",
+  "zip_bytes": 1878130,
   "schema_file": "taris.schema.archive.yaml",
   "n_entries": 4,
   "entries": [
@@ -14,9 +14,9 @@
       "n_atoms": 34,
       "n_empty_spheres": 0,
       "n_features": 55,
-      "h5_bytes": 616628,
-      "archive_json_bytes": 1515287,
-      "extxyz_bytes": 2284
+      "h5_bytes": 618819,
+      "archive_json_bytes": 1519524,
+      "extxyz_bytes": 3025
     },
     {
       "name": "cu111_1s_xas",
@@ -27,8 +27,8 @@
       "n_atoms": 55,
       "n_empty_spheres": 0,
       "n_features": 55,
-      "h5_bytes": 350853,
-      "archive_json_bytes": 746933,
+      "h5_bytes": 351304,
+      "archive_json_bytes": 748124,
       "extxyz_bytes": 3607
     },
     {
@@ -40,8 +40,8 @@
       "n_atoms": 39,
       "n_empty_spheres": 10,
       "n_features": 55,
-      "h5_bytes": 353599,
-      "archive_json_bytes": 617825,
+      "h5_bytes": 354327,
+      "archive_json_bytes": 633744,
       "extxyz_bytes": 2885
     },
     {
@@ -53,8 +53,8 @@
       "n_atoms": 39,
       "n_empty_spheres": 10,
       "n_features": 55,
-      "h5_bytes": 353841,
-      "archive_json_bytes": 613484,
+      "h5_bytes": 354376,
+      "archive_json_bytes": 614381,
       "extxyz_bytes": 2885
     }
   ],
@@ -74,15 +74,29 @@
     "gaas_zb_3d_bo_es.extxyz",
     "README_NOMAD.md"
   ],
-  "taris_version": "0.1.6",
-  "bo_losses": {
+  "taris_version": "0.1.7",
+  "bo_emt_ev": {
     "si_diamond_2p_bo_es": {
-      "baseline_ev": 2.191963267288285,
-      "best_ev": 1.1426167135215866
+      "baseline_ev": 4.583749232118539,
+      "best_ev": 2.310419389480359,
+      "baseline_loss": 2.1904164107061797,
+      "best_loss": 1.20065331970639
     },
     "gaas_zb_3d_bo_es": {
-      "baseline_ev": 2.1702891846217076,
-      "best_ev": 1.026141440874495
+      "baseline_ev": 4.41351055818098,
+      "best_ev": 1.9170805523491037,
+      "baseline_loss": 2.141170186060327,
+      "best_loss": 1.0657120554730035
+    }
+  },
+  "bo_losses": {
+    "si_diamond_2p_bo_es": {
+      "baseline_ev": 4.583749232118539,
+      "best_ev": 2.310419389480359
+    },
+    "gaas_zb_3d_bo_es": {
+      "baseline_ev": 4.41351055818098,
+      "best_ev": 1.9170805523491037
     }
   }
 }

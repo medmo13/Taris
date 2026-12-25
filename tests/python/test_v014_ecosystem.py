@@ -214,6 +214,27 @@ class TestV014Ecosystem(unittest.TestCase):
         self.assertEqual(res_ase.cluster.symbols[0], "O")
         self.assertIsNotNone(res_ase.radial)
 
+        # Flat-top (001) hemisphere invariant for semiconductor surface PED (also verifies conventional cubic hkl)
+        si_slab = surface.make_surface_slab("Si", facet=(0, 0, 1), layers=6, a=5.431, crystalstructure="diamond", vacuum=12.0)
+        si_hemi = surface.carve_surface_cluster(
+            si_slab, radius=5.8, shape="hemisphere", absorber="subsurface", core_hole="2p"
+        )
+        pos_si = si_hemi.get_positions()
+        z_surf = float(si_hemi.info["taris_z_surf_angstrom"])
+        self.assertEqual(tuple(si_hemi.info["taris_facet"]), (0, 0, 1))
+        self.assertAlmostEqual(z_surf, 5.431 / 4.0, places=3)  # exact Si(001) interlayer spacing a/4
+        self.assertTrue(np.all(pos_si[:, 2] <= z_surf + 1e-6))
+        top_mask = np.abs(pos_si[:, 2] - z_surf) < 0.05
+        self.assertGreaterEqual(int(np.sum(top_mask)), 4)
+        hemi_center = np.array([0.0, 0.0, z_surf])
+        self.assertTrue(np.all(np.linalg.norm(pos_si - hemi_center[None, :], axis=1) <= 5.8 + 1e-6))
+        # Wide flat top layer must be at least as wide laterally as any deeper layer
+        top_rho_max = float(np.max(np.linalg.norm(pos_si[top_mask, :2], axis=1)))
+        deep_mask = pos_si[:, 2] < z_surf - 2.0
+        self.assertTrue(np.any(deep_mask))
+        deep_rho_max = float(np.max(np.linalg.norm(pos_si[deep_mask, :2], axis=1)))
+        self.assertGreaterEqual(top_rho_max, deep_rho_max - 1e-6)
+
     def test_descriptors_rotation_invariance_hdf5_nomad_and_trajectory(self) -> None:
         slab = surface.make_surface_slab("Cu", facet=(1, 1, 1), layers=4, a=3.615)
         atoms1 = surface.carve_surface_cluster(slab, radius=4.5, shape="hemisphere", absorber="subsurface")

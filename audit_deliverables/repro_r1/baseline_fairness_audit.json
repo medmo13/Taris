@@ -1,0 +1,41 @@
+{
+  "msspec_file": "/home/mohammed/Desktop/REAL-WORK/phagen&msspec/standard/msspec_python3/src/msspec/__init__.py",
+  "feff_input_comparison": {
+    "feff10_n_atoms": 531,
+    "feff10_has_scf": true,
+    "feff10_scf_line": [
+      "SCF\t4.0 0"
+    ],
+    "feff10_fms_line": [
+      "FMS 4.0 0"
+    ],
+    "feff10_xanes_line": [
+      "XANES 8.0 0.07 0.0"
+    ],
+    "feff6l_n_atoms": 55,
+    "feff6l_has_scf": false
+  },
+  "phagen_1call_vs_loop": {
+    "cu55_37e": {
+      "n_energies_generated": 37,
+      "native_1call_median_s": 108.8393467140013,
+      "native_1call_raw_s": [
+        77.08185666699865,
+        139.03638744000273,
+        108.8393467140013
+      ],
+      "paper_37call_loop_s": 24.519,
+      "artificial_slowdown_factor": 0.22527698612918842
+    },
+    "cu200_dis_10e": {
+      "n_energies_generated": 10,
+      "native_1call_median_s": 99.23579161399903,
+      "native_1call_raw_s": [
+        109.45561811899825,
+        89.01596510899981
+      ],
+      "paper_10call_loop_s": 44.095,
+      "artificial_slowdown_factor": 0.4443457273109473
+    }
+  }
+}

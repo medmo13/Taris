@@ -1,0 +1,86 @@
+{
+  "build_repro_libtaris": {
+    "path": "/home/mohammed/Desktop/REAL-WORK/MsSpec_SE_fast/Taris_cpc_audit/build_repro/libtaris.so",
+    "avx2_ymm_insns": 2056,
+    "fma_insns": 1802,
+    "openmp": true,
+    "blas": true
+  },
+  "upstream_msspec_libphagen.so": {
+    "path": "/home/mohammed/Desktop/REAL-WORK/phagen&msspec/standard/msspec_python3/src/msspec/phagen/fortran/libphagen.so",
+    "avx2_ymm_insns": 0,
+    "fma_insns": 0,
+    "openmp": false,
+    "blas": false
+  },
+  "upstream_msspec__comp_curves.so": {
+    "path": "/home/mohammed/Desktop/REAL-WORK/phagen&msspec/standard/msspec_python3/src/msspec/spec/fortran/_comp_curves.so",
+    "avx2_ymm_insns": 0,
+    "fma_insns": 0,
+    "openmp": false,
+    "blas": false
+  },
+  "upstream_msspec__eig_mi.so": {
+    "path": "/home/mohammed/Desktop/REAL-WORK/phagen&msspec/standard/msspec_python3/src/msspec/spec/fortran/_eig_mi.so",
+    "avx2_ymm_insns": 0,
+    "fma_insns": 0,
+    "openmp": false,
+    "blas": true
+  },
+  "upstream_msspec__eig_pw.so": {
+    "path": "/home/mohammed/Desktop/REAL-WORK/phagen&msspec/standard/msspec_python3/src/msspec/spec/fortran/_eig_pw.so",
+    "avx2_ymm_insns": 0,
+    "fma_insns": 0,
+    "openmp": false,
+    "blas": false
+  },
+  "upstream_msspec__phd_ce_noso_nosp_nosym.so": {
+    "path": "/home/mohammed/Desktop/REAL-WORK/phagen&msspec/standard/msspec_python3/src/msspec/spec/fortran/_phd_ce_noso_nosp_nosym.so",
+    "avx2_ymm_insns": 0,
+    "fma_insns": 0,
+    "openmp": false,
+    "blas": true
+  },
+  "upstream_msspec__phd_mi_noso_nosp_nosym.so": {
+    "path": "/home/mohammed/Desktop/REAL-WORK/phagen&msspec/standard/msspec_python3/src/msspec/spec/fortran/_phd_mi_noso_nosp_nosym.so",
+    "avx2_ymm_insns": 0,
+    "fma_insns": 0,
+    "openmp": false,
+    "blas": true
+  },
+  "upstream_msspec__phd_se_noso_nosp_nosym.so": {
+    "path": "/home/mohammed/Desktop/REAL-WORK/phagen&msspec/standard/msspec_python3/src/msspec/spec/fortran/_phd_se_noso_nosp_nosym.so",
+    "avx2_ymm_insns": 0,
+    "fma_insns": 0,
+    "openmp": false,
+    "blas": false
+  },
+  "edac_github_O2": {
+    "path": "/home/mohammed/Desktop/REAL-WORK/000000spec_CODES/spec_CODES/edac0/edac_github_copy/edac",
+    "avx2_ymm_insns": 0,
+    "fma_insns": 0,
+    "openmp": false,
+    "blas": false
+  },
+  "edac_fast": {
+    "path": "/home/mohammed/Desktop/REAL-WORK/MsSpec_SE_fast/review/work/edac/edac_fast",
+    "avx2_ymm_insns": 3053,
+    "fma_insns": 1776,
+    "openmp": false,
+    "blas": false
+  },
+  "mscd": {
+    "path": "/home/mohammed/Desktop/REAL-WORK/MsSpec_SE_fast/review/work/thirdparty/mscd/build/mscd",
+    "avx2_ymm_insns": 0,
+    "fma_insns": 0,
+    "openmp": false,
+    "blas": false
+  },
+  "build_repro_feff6l": {
+    "path": "/home/mohammed/Desktop/REAL-WORK/MsSpec_SE_fast/Taris_cpc_audit/build_repro/feff6l",
+    "avx2_ymm_insns": 2531,
+    "fma_insns": 1832,
+    "openmp": false,
+    "blas": false
+  }
+}

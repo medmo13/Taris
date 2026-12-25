@@ -225,7 +225,7 @@ class TestTarisTextualPilot(unittest.TestCase):
 
         async def _scenario() -> None:
             with mock.patch.dict(os.environ, {"TARIS_NO_VIZ": "1"}):
-                app = TarisTUI(initial_preset="Diamond Si")
+                app = TarisTUI(initial_preset="Si(001) Hemisphere")
                 async with app.run_test(size=(136, 44)) as pilot:
                     for _ in range(120):
                         if app.cluster is not None and app.last_rgb is not None:
@@ -262,8 +262,8 @@ class TestTarisTextualPilot(unittest.TestCase):
                     self.assertGreater(app.query_one("#tbl-protos", DataTable).row_count, 0)
                     self.assertGreater(app.query_one("#tbl-radial", DataTable).row_count, 0)
 
-                    # Run fast BO empty-sphere search on Diamond Si
-                    app._load_preset("Diamond Si")
+                    # Run fast BO empty-sphere search on Si(001) Hemisphere
+                    app._load_preset("Si(001) Hemisphere")
                     await pilot.pause(0.2)
                     for _ in range(120):
                         if app.cluster is not None and "Si" in app.cluster.symbols:

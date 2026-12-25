@@ -1,0 +1,324 @@
+.................. [ 16%]
+.......F...........................................................s.......................        [100%]
+=================================== FAILURES ===================================
+_________ TestNomadSchemaAndParser.test_upload_to_nomad_mock_rest_api __________
+
+url = 'http://127.0.0.1:38799/api/v1/uploads?upload_name=Taris+Mock+Upload'
+
+    def _http_json(url: str, *, method: str = "GET", headers: dict[str, str] | None = None, data: bytes | None = None, timeout_s: float = 60.0) -> dict[str, Any]:
+        req = urllib.request.Request(url, data=data, headers=headers or {}, method=method)
+        try:
+>           with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+/home/mohammed/Desktop/REAL-WORK/MsSpec_SE_fast/Taris_cpc_audit/python/taris/io/nomad.py:1025: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/lib/python3.14/urllib/request.py:187: in urlopen
+    return opener.open(url, data, timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/urllib/request.py:493: in open
+    response = meth(req, response)
+               ^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/urllib/request.py:602: in http_response
+    response = self.parent.error(
+/usr/lib/python3.14/urllib/request.py:531: in error
+    return self._call_chain(*args)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/urllib/request.py:464: in _call_chain
+    result = func(*args)
+             ^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <urllib.request.HTTPDefaultErrorHandler object at 0x7f5a1c03b230>
+req = <urllib.request.Request object at 0x7f5a05df5d30>
+fp = <http.client.HTTPResponse object at 0x7f5a29fcaa70>, code = 400
+msg = 'Bad Request', hdrs = <http.client.HTTPMessage object at 0x7f59f97c4550>
+
+    def http_error_default(self, req, fp, code, msg, hdrs):
+>       raise HTTPError(req.full_url, code, msg, hdrs, fp)
+E       urllib.error.HTTPError: HTTP Error 400: Bad Request
+
+/usr/lib/python3.14/urllib/request.py:611: HTTPError
+
+The above exception was the direct cause of the following exception:
+
+self = <test_nomad.TestNomadSchemaAndParser testMethod=test_upload_to_nomad_mock_rest_api>
+
+    def test_upload_to_nomad_mock_rest_api(self) -> None:
+        captured: dict = {"poll_count": 0, "published": False}
+    
+        class MockNomadHandler(BaseHTTPRequestHandler):
+            def log_message(self, format, *args):  # noqa: A002
+                pass
+    
+            def _send_json(self, code: int, obj: dict) -> None:
+                raw = json.dumps(obj).encode("utf-8")
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+    
+            def do_POST(self):  # noqa: N802
+                captured["auth"] = self.headers.get("Authorization")
+                length = int(self.headers.get("Content-Length", "0"))
+                body = self.rfile.read(length)
+                if self.path.startswith("/api/v1/uploads?") or self.path == "/api/v1/uploads":
+                    captured["upload_path"] = self.path
+                    captured["upload_bytes"] = len(body)
+                    self._send_json(200, {"upload_id": "mock-upload-123", "process_running": True})
+                    return
+                if self.path == "/api/v1/uploads/mock-upload-123/action/publish":
+                    captured["published"] = True
+                    self._send_json(200, {"upload_id": "mock-upload-123", "published": True})
+                    return
+                self._send_json(404, {"detail": "not found"})
+    
+            def do_GET(self):  # noqa: N802
+                if self.path == "/api/v1/uploads/mock-upload-123":
+                    captured["poll_count"] += 1
+                    running = captured["poll_count"] < 2
+                    status = "RUNNING" if running else "SUCCESS"
+                    self._send_json(200, {"data": {"upload_id": "mock-upload-123", "process_running": running, "process_status": status}})
+                    return
+                self._send_json(404, {"detail": "not found"})
+    
+        server = HTTPServer(("127.0.0.1", 0), MockNomadHandler)
+        port = server.server_address[1]
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                zp = pathlib.Path(td) / "mock.zip"
+                with zipfile.ZipFile(zp, "w") as zf:
+                    zf.writestr("hello.txt", "world")
+                # Missing token must fail loudly
+                with self.assertRaises(ValueError):
+                    nomad_io.upload_to_nomad(zp, token="", base_url=f"http://127.0.0.1:{port}/api/v1")
+    
+>               res = nomad_io.upload_to_nomad(
+                    zp,
+                    token="secret-token-xyz",
+                    base_url=f"http://127.0.0.1:{port}/api/v1",
+                    upload_name="Taris Mock Upload",
+                    publish=True,
+                    wait=True,
+                    poll_interval_s=0.05,
+                    timeout_s=5.0,
+                )
+
+/home/mohammed/Desktop/REAL-WORK/MsSpec_SE_fast/Taris_cpc_audit/tests/python/test_nomad.py:201: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/home/mohammed/Desktop/REAL-WORK/MsSpec_SE_fast/Taris_cpc_audit/python/taris/io/nomad.py:1062: in upload_to_nomad
+    resp = _http_json(url, method="POST", headers=headers, data=payload, timeout_s=max(30.0, timeout_s))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+url = 'http://127.0.0.1:38799/api/v1/uploads?upload_name=Taris+Mock+Upload'
+
+    def _http_json(url: str, *, method: str = "GET", headers: dict[str, str] | None = None, data: bytes | None = None, timeout_s: float = 60.0) -> dict[str, Any]:
+        req = urllib.request.Request(url, data=data, headers=headers or {}, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+                body = resp.read().decode("utf-8")
+                return json.loads(body) if body.strip() else {}
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")
+>           raise RuntimeError(f"NOMAD API HTTP {exc.code} at {url}: {detail}") from exc
+E           RuntimeError: NOMAD API HTTP 400 at http://127.0.0.1:38799/api/v1/uploads?upload_name=Taris+Mock+Upload: Direct IP access is not allowed
+
+/home/mohammed/Desktop/REAL-WORK/MsSpec_SE_fast/Taris_cpc_audit/python/taris/io/nomad.py:1030: RuntimeError
+=============================== warnings summary ===============================
+tests/python/test_bughunt_regressions.py::TestBugHuntEcoAndTUI::test_optimize_viz_and_tui_helpers
+  /usr/lib/python3/dist-packages/gi/overrides/__init__.py:159: PyGIDeprecationWarning: GLib.unix_signal_add_full is deprecated; use GLibUnix.signal_add_full instead
+    value = getattr(proxy, attr)
+
+tests/python/test_differential_gpu.py::TestDifferentialGpu::test_device_arena_cycling_and_concurrent_gpu_stress_preserve_parity_and_vram
+  /home/mohammed/.local/lib/python3.14/site-packages/_pytest/unraisableexception.py:67: PytestUnraisableExceptionWarning: Exception ignored while calling deallocator <function Variable.__del__ at 0x7f5a05dc2140>: None
+  
+  Traceback (most recent call last):
+    File "/usr/lib/python3.14/tkinter/__init__.py", line 419, in __del__
+      if self._tk.getboolean(self._tk.call("info", "exists", self._name)):
+                             ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  RuntimeError: main thread is not in main loop
+  
+  
+    warnings.warn(pytest.PytestUnraisableExceptionWarning(msg))
+
+tests/python/test_differential_gpu.py::TestDifferentialGpu::test_device_arena_cycling_and_concurrent_gpu_stress_preserve_parity_and_vram
+  /home/mohammed/.local/lib/python3.14/site-packages/_pytest/unraisableexception.py:67: PytestUnraisableExceptionWarning: Exception ignored while calling deallocator <function Image.__del__ at 0x7f59f9d1aae0>: None
+  
+  Traceback (most recent call last):
+    File "/usr/lib/python3.14/tkinter/__init__.py", line 4286, in __del__
+      self.tk.call('image', 'delete', self.name)
+      ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  RuntimeError: main thread is not in main loop
+  
+  
+    warnings.warn(pytest.PytestUnraisableExceptionWarning(msg))
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED ../../../../../Desktop/REAL-WORK/MsSpec_SE_fast/Taris_cpc_audit/tests/python/test_nomad.py::TestNomadSchemaAndParser::test_upload_to_nomad_mock_rest_api
+1 failed, 107 passed, 1 skipped, 3 warnings, 172 subtests passed in 108.16s (0:01:48)
+
+
+
+
+
+               THE SCATTERING DIRECTION IS GIVEN INSIDE THE CRYSTAL
+       THE POSITIONS OF THE ATOMS ARE GIVEN WITH RESPECT TO THE ABSORBER
+
+          PHOTOELECTRON EXTERNAL THETA  =  60.00     INTERNAL THETA =  60.00
+
+
+
+    ..........  DIRECTION OF THE DETECTOR      : ( 0.866, 0.000, 0.500)  ..........
+                DIRECTION OF THE LIGHT         : ( 0.087, 0.000, 0.996)
+                ANALYZER.LIGHT               :         0.5736
+
+
+
+
+   ++++++++++++++++++         PHI =   0.00 DEGREES         ++++++++++++++++++++
+
+
+
+
+
+
+
+   ++++++++++++++++++         THETA =  62.00 DEGREES         ++++++++++++++++++
+
+
+
+
+
+               THE SCATTERING DIRECTION IS GIVEN INSIDE THE CRYSTAL
+       THE POSITIONS OF THE ATOMS ARE GIVEN WITH RESPECT TO THE ABSORBER
+
+          PHOTOELECTRON EXTERNAL THETA  =  62.00     INTERNAL THETA =  62.00
+
+
+
+    ..........  DIRECTION OF THE DETECTOR      : ( 0.883, 0.000, 0.469)  ..........
+                DIRECTION OF THE LIGHT         : ( 0.122, 0.000, 0.993)
+                ANALYZER.LIGHT               :         0.5736
+
+
+
+
+   ++++++++++++++++++         PHI =   0.00 DEGREES         ++++++++++++++++++++
+
+
+
+
+
+
+
+   ++++++++++++++++++         THETA =  64.00 DEGREES         ++++++++++++++++++
+
+
+
+
+
+               THE SCATTERING DIRECTION IS GIVEN INSIDE THE CRYSTAL
+       THE POSITIONS OF THE ATOMS ARE GIVEN WITH RESPECT TO THE ABSORBER
+
+          PHOTOELECTRON EXTERNAL THETA  =  64.00     INTERNAL THETA =  64.00
+
+
+
+    ..........  DIRECTION OF THE DETECTOR      : ( 0.899, 0.000, 0.438)  ..........
+                DIRECTION OF THE LIGHT         : ( 0.156, 0.000, 0.988)
+                ANALYZER.LIGHT               :         0.5736
+
+
+
+
+   ++++++++++++++++++         PHI =   0.00 DEGREES         ++++++++++++++++++++
+
+
+
+
+
+
+
+   ++++++++++++++++++         THETA =  66.00 DEGREES         ++++++++++++++++++
+
+
+
+
+
+               THE SCATTERING DIRECTION IS GIVEN INSIDE THE CRYSTAL
+       THE POSITIONS OF THE ATOMS ARE GIVEN WITH RESPECT TO THE ABSORBER
+
+          PHOTOELECTRON EXTERNAL THETA  =  66.00     INTERNAL THETA =  66.00
+
+
+
+    ..........  DIRECTION OF THE DETECTOR      : ( 0.914, 0.000, 0.407)  ..........
+                DIRECTION OF THE LIGHT         : ( 0.191, 0.000, 0.982)
+                ANALYZER.LIGHT               :         0.5736
+
+
+
+
+   ++++++++++++++++++         PHI =   0.00 DEGREES         ++++++++++++++++++++
+
+
+
+
+
+
+
+   ++++++++++++++++++         THETA =  68.00 DEGREES         ++++++++++++++++++
+
+
+
+
+
+               THE SCATTERING DIRECTION IS GIVEN INSIDE THE CRYSTAL
+       THE POSITIONS OF THE ATOMS ARE GIVEN WITH RESPECT TO THE ABSORBER
+
+          PHOTOELECTRON EXTERNAL THETA  =  68.00     INTERNAL THETA =  68.00
+
+
+
+    ..........  DIRECTION OF THE DETECTOR      : ( 0.927, 0.000, 0.375)  ..........
+                DIRECTION OF THE LIGHT         : ( 0.225, 0.000, 0.974)
+                ANALYZER.LIGHT               :         0.5736
+
+
+
+
+   ++++++++++++++++++         PHI =   0.00 DEGREES         ++++++++++++++++++++
+
+
+
+
+
+
+
+   ++++++++++++++++++         THETA =  70.00 DEGREES         ++++++++++++++++++
+
+
+
+
+
+               THE SCATTERING DIRECTION IS GIVEN INSIDE THE CRYSTAL
+       THE POSITIONS OF THE ATOMS ARE GIVEN WITH RESPECT TO THE ABSORBER
+
+          PHOTOELECTRON EXTERNAL THETA  =  70.00     INTERNAL THETA =  70.00
+
+
+
+    ..........  DIRECTION OF THE DETECTOR      : ( 0.940, 0.000, 0.342)  ..........
+                DIRECTION OF THE LIGHT         : ( 0.259, 0.000, 0.966)
+                ANALYZER.LIGHT               :         0.5736
+
+
+
+
+
+########## END OF THE POLAR PHOTOELECTRON DIFFRACTION CALCULATION ##########

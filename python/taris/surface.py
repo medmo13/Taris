@@ -132,7 +132,11 @@ def make_surface_slab(
             kw["a"] = float(a)
         if c is not None:
             kw["c"] = float(c)
-        bulk = ase_build.bulk(element_or_bulk, **kw)
+        try:
+            # Conventional cubic cell ensures standard (hkl) Miller indices (not primitive rhombohedral)
+            bulk = ase_build.bulk(element_or_bulk, cubic=True, **kw)
+        except ValueError:
+            bulk = ase_build.bulk(element_or_bulk, **kw)
     elif hasattr(element_or_bulk, "get_positions") and hasattr(element_or_bulk, "get_cell"):
         bulk = element_or_bulk.copy()
     else:
@@ -241,9 +245,10 @@ def carve_surface_cluster(
 
     Shapes
     ------
-    - ``"hemisphere"``: surface-terminated cut keeping all atoms with `|r - r_abs| <= radius`
-      (and `z >= z_abs - depth` if `depth` is given). Preserves overlayers/adsorbates above
-      subsurface absorbers so forward-focusing chains remain intact.
+    - ``"hemisphere"``: flat-top surface-terminated hemisphere centered on ``(x_abs, y_abs, z_surf)``
+      keeping all atoms with `|r - (x_abs, y_abs, z_surf)| <= radius` (and `z >= z_abs - depth` if
+      `depth` is given), so the wide flat `(hkl)` surface plane sits at the top (`z = z_surf`) and
+      the curved hemispherical bowl hangs underneath while retaining adsorbates within `radius`.
     - ``"lower_hemisphere"``: strictly `|r - r_abs| <= radius` and `z <= z_abs + 1e-3`.
     - ``"sphere"``: full 3D sphere `|r - r_abs| <= radius`.
     - ``"cylinder"``: `rho_xy <= radius` and `z >= z_abs - (depth or radius)`.
@@ -296,13 +301,38 @@ def carve_surface_cluster(
     seen: set[tuple[int, int, int]] = set()
 
     sh = shape.strip().lower()
+    sub_mask_slab = (
+        (np.asarray(ads0) == 0)
+        if (ads0 is not None and np.any(np.asarray(ads0) == 0))
+        else np.ones(n0, dtype=bool)
+    )
+    if z_surf_angstrom is not None:
+        z_surf_slab = float(z_surf_angstrom) + float(r_abs[2])
+    elif "taris_z_surf_angstrom" in slab.info:
+        z_surf_slab = float(slab.info["taris_z_surf_angstrom"])
+    else:
+        z_surf_slab = float(np.max(pos0[sub_mask_slab, 2]))
+    r_hemi_center = np.array([r_abs[0], r_abs[1], z_surf_slab], dtype=np.float64)
+    if sh == "hemisphere":
+        d_abs_hemi = float(np.linalg.norm(r_abs - r_hemi_center))
+        if d_abs_hemi > R + 1e-7:
+            raise ValueError(
+                f"radius={R:.3f} Å is smaller than emitter distance {d_abs_hemi:.3f} Å from surface plane z_surf."
+            )
+
     for n1, n2, n3 in itertools.product(*ranges):
         shift = n1 * cell[0] + n2 * cell[1] + n3 * cell[2]
         for i in range(n0):
-            rel = (pos0[i] + shift) - r_abs
+            world_pt = pos0[i] + shift
+            rel = world_pt - r_abs
             dist = float(np.linalg.norm(rel))
             keep = False
-            if sh in ("hemisphere", "sphere"):
+            if sh == "hemisphere":
+                dist_hemi = float(np.linalg.norm(world_pt - r_hemi_center))
+                keep = dist_hemi <= R + 1e-7
+                if keep and depth is not None:
+                    keep = rel[2] >= -(float(depth) + 1e-7)
+            elif sh == "sphere":
                 keep = dist <= R + 1e-7
                 if keep and depth is not None:
                     keep = rel[2] >= -(float(depth) + 1e-7)
@@ -365,18 +395,10 @@ def carve_surface_cluster(
     atoms.info["taris_charge_relaxation"] = bool(charge_relaxation)
     atoms.info["taris_cut_shape"] = sh
     atoms.info["taris_cut_radius_angstrom"] = R
-    if z_surf_angstrom is not None:
-        z_surf = float(z_surf_angstrom)
-    elif "taris_z_surf_angstrom" in slab.info:
-        z_surf = float(slab.info["taris_z_surf_angstrom"]) - float(r_abs[2])
-    else:
-        sub_mask = (
-            (np.asarray(ads0) == 0)
-            if (ads0 is not None and np.any(np.asarray(ads0) == 0))
-            else np.ones(n0, dtype=bool)
-        )
-        z_surf = float(np.max(pos0[sub_mask, 2]) - r_abs[2])
+    z_surf = float(z_surf_slab - r_abs[2])
     atoms.info["taris_z_surf_angstrom"] = z_surf
+    if "taris_facet" in slab.info:
+        atoms.info["taris_facet"] = tuple(int(x) for x in slab.info["taris_facet"])
     temp_k = temperature_K if temperature_K is not None else slab.info.get("taris_temperature_K")
     debye_k = debye_temp_K if debye_temp_K is not None else slab.info.get("taris_debye_temp_K")
     if temp_k is not None:

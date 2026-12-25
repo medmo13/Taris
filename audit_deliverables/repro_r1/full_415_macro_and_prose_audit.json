@@ -1,0 +1,185 @@
+[
+  {
+    "check": "Cu 2p->d XAS 100 eV dipole discrepancy",
+    "taris_d": 0.15424449082401745,
+    "msspec_d": 0.13262934037761026,
+    "pct_vs_msspec": 16.297412310780167,
+    "paper_claim": "16.3% (0.1542 vs 0.1326)"
+  },
+  {
+    "check": "s4_validation.tex:66 hardcoded XC & IMFP numbers",
+    "energies_min_max_ev": [
+      25.0,
+      1200.0
+    ],
+    "xalpha_re_ev": [
+      -7.196996725684425,
+      -7.196996725684425
+    ],
+    "dh_re_ev": [
+      -1.3919107298027615,
+      -0.037324200727540974
+    ],
+    "hl_re_ev": [
+      -9.38123846836843,
+      -1.1962134555146908
+    ],
+    "hl_imfp_25_100_1200": {
+      "at_min": 2.1150672868995666,
+      "near_100ev": [
+        104.86292038243015,
+        4.491562433215033,
+        4.104190105196147
+      ],
+      "at_1200ev_hl": 30.58835556233746,
+      "at_1200ev_tpp2m": 17.72367531700876
+    }
+  },
+  {
+    "check": "M2 ARPEFS k-range in s4_validation.tex:37",
+    "json_k_min_max": [
+      5.16,
+      11.86
+    ],
+    "json_n_k": 68,
+    "paper_claim": "5.3--11.9 A^-1"
+  },
+  {
+    "check": "FEFF6L 37-energy range",
+    "json_e_min_max": [
+      21.945502988089576,
+      1523.9928260967413
+    ],
+    "json_n_e": 37,
+    "s4_claim": "22--1524 eV",
+    "s5_claim": "21.9--1524 eV"
+  },
+  {
+    "check": "s5_perf.tex:3 lmax_max in warm_scaling_results.json",
+    "cu55_37e_lmax_max": 30,
+    "cu55_37e_n_proto": 5,
+    "dis_50_10e_lmax_max": 24,
+    "dis_200_10e_lmax_max": 24,
+    "dis_500_10e_lmax_max": 25,
+    "dis_1000_10e_lmax_max": 25,
+    "dis_1000_20e_lmax_max": 25,
+    "dis_1000_1e_lmax_max": 17
+  },
+  {
+    "check": "s5_perf.tex:16 hardcoded pure_upstream numbers",
+    "cu55_fp32_sp": 392.30862708359086,
+    "n1000_1e_tf32_ms": 116.41487898305058,
+    "n1000_1e_fp32_ms": 79.09112301422283,
+    "n1000_1e_fp16_ms": 70.79428998986259,
+    "n1000_1e_omp_ms": 58.11256502056494,
+    "c2_200_10e_omp_ms": 59.04514295980334,
+    "c2_200_10e_tf32_ms": 31.54194902162999,
+    "c2_tf32_vs_omp": 1.871956070923612
+  },
+  {
+    "check": "Suite B1/B2/B3 atom and energy counts in pure_upstream_speed_results.json",
+    "b1_n_atoms": 40,
+    "b1_n_proto": 40,
+    "b2_n_atoms": 50,
+    "b3_n_energies_claimed_in_json": 26,
+    "b3_actual_k_grid_len_in_script": 22
+  },
+  {
+    "check": "si_warm_perf_table.tex cell check against warm_scaling_results.json",
+    "mismatches": []
+  },
+  {
+    "check": "NOMAD showcase zip & manifest vs supp.tex Table S7",
+    "zip_exists": true,
+    "zip_bytes": 1866429,
+    "supp_claimed_bytes": 1866429,
+    "manifest": {
+      "bundle_title": "Taris v0.1.6 Reference Calculations (PED, XAS/TPP-2M, BO Empty Spheres)",
+      "zip_path": "/home/mohammed/Desktop/REAL-WORK/MsSpec_SE_fast/Taris/benchmarks/taris_nomad_showcase.zip",
+      "zip_bytes": 1866429,
+      "schema_file": "taris.schema.archive.yaml",
+      "n_entries": 4,
+      "entries": [
+        {
+          "name": "cu001_2p_ped",
+          "formula": "Cu34",
+          "spectroscopy": "PED",
+          "level": "2p",
+          "n_energies": 23,
+          "n_atoms": 34,
+          "n_empty_spheres": 0,
+          "n_features": 55,
+          "h5_bytes": 616628,
+          "archive_json_bytes": 1515287,
+          "extxyz_bytes": 2284
+        },
+        {
+          "name": "cu111_1s_xas",
+          "formula": "Cu55",
+          "spectroscopy": "XAS",
+          "level": "1s",
+          "n_energies": 20,
+          "n_atoms": 55,
+          "n_empty_spheres": 0,
+          "n_features": 55,
+          "h5_bytes": 350853,
+          "archive_json_bytes": 746933,
+          "extxyz_bytes": 3607
+        },
+        {
+          "name": "si_diamond_2p_bo_es",
+          "formula": "Si29X10",
+          "spectroscopy": "PED",
+          "level": "2p",
+          "n_energies": 18,
+          "n_atoms": 39,
+          "n_empty_spheres": 10,
+          "n_features": 55,
+          "h5_bytes": 353599,
+          "archive_json_bytes": 617825,
+          "extxyz_bytes": 2885
+        },
+        {
+          "name": "gaas_zb_3d_bo_es",
+          "formula": "As16Ga13X10",
+          "spectroscopy": "PED",
+          "level": "3d",
+          "n_energies": 17,
+          "n_atoms": 39,
+          "n_empty_spheres": 10,
+          "n_features": 55,
+          "h5_bytes": 353841,
+          "archive_json_bytes": 613484,
+          "extxyz_bytes": 2885
+        }
+      ],
+      "files": [
+        "taris.schema.archive.yaml",
+        "cu001_2p_ped.archive.json",
+        "cu001_2p_ped.h5",
+        "cu001_2p_ped.extxyz",
+        "cu111_1s_xas.archive.json",
+        "cu111_1s_xas.h5",
+        "cu111_1s_xas.extxyz",
+        "si_diamond_2p_bo_es.archive.json",
+        "si_diamond_2p_bo_es.h5",
+        "si_diamond_2p_bo_es.extxyz",
+        "gaas_zb_3d_bo_es.archive.json",
+        "gaas_zb_3d_bo_es.h5",
+        "gaas_zb_3d_bo_es.extxyz",
+        "README_NOMAD.md"
+      ],
+      "taris_version": "0.1.6",
+      "bo_losses": {
+        "si_diamond_2p_bo_es": {
+          "baseline_ev": 2.191963267288285,
+          "best_ev": 1.1426167135215866
+        },
+        "gaas_zb_3d_bo_es": {
+          "baseline_ev": 2.1702891846217076,
+          "best_ev": 1.026141440874495
+        }
+      }
+    }
+  }
+]

@@ -24,13 +24,24 @@ import taris
 from taris.constants import BOHR_TO_ANGSTROM, RY_TO_EV
 from run_v011_bulletproof_suite import compute_rfactors
 
-FEFF_BIN = REPO_ROOT / "build" / "feff6l"
-FEFF_INP = pathlib.Path("/home/mohammed/Desktop/REAL-WORK/med_spec/spec_CODES/Feff6ldist/feff.inp")
-OUT_JSON = REPO_ROOT / "benchmarks" / "feff6l_benchmark_results.json"
-OUT_FIG = REPO_ROOT / "benchmarks" / "figures_v011" / "fig5_feff6l_vs_taris.png"
-ARTIFACT_FIG = pathlib.Path(
-    "/home/mohammed/.gemini/antigravity/brain/bc7791f8-2e43-4f30-82fd-2a606ecc3566/fig5_feff6l_vs_taris.png"
+FEFF_BIN = next(
+    (p for p in [
+        REPO_ROOT / "build_repro" / "upstream_bins" / "feff6l_O3",
+        REPO_ROOT / "build_repro" / "feff6l",
+        REPO_ROOT / "build" / "feff6l",
+    ] if p.exists()),
+    REPO_ROOT / "build" / "feff6l",
 )
+FEFF_INP = next(
+    (p for p in [
+        REPO_ROOT / "benchmarks" / "expdata_open" / "feff6l_cu55.inp",
+        REPO_ROOT.parents[1] / "med_spec" / "spec_CODES" / "Feff6ldist" / "feff.inp",
+    ] if p.exists()),
+    REPO_ROOT / "benchmarks" / "expdata_open" / "feff6l_cu55.inp",
+)
+OUT_JSON = REPO_ROOT / "benchmarks" / "feff6l_benchmark_results.json"
+PUB_JSON = REPO_ROOT / "paper" / "pub1_cpc" / "data" / "feff6l_benchmark_results.json"
+OUT_FIG = REPO_ROOT / "benchmarks" / "figures_v011" / "fig5_feff6l_vs_taris.png"
 
 
 def _parse_phase_dat(path: pathlib.Path, edge_ry: float) -> tuple[dict, list[dict]]:
@@ -195,6 +206,8 @@ def main() -> None:
         "tl_tar_mid_imag": [float(x) for x in tl_tar_110.imag],
     }
     OUT_JSON.write_text(json.dumps(out, indent=2), encoding="utf-8")
+    if PUB_JSON.parent.exists():
+        PUB_JSON.write_text(json.dumps(out, indent=2), encoding="utf-8")
 
     # Plot 2x2 publication comparison figure
     plt.rcParams.update({
@@ -248,8 +261,6 @@ def main() -> None:
     fig.savefig(OUT_FIG, dpi=180, bbox_inches="tight")
     fig.savefig(OUT_FIG.with_suffix(".pdf"), bbox_inches="tight")
     plt.close(fig)
-    if ARTIFACT_FIG.parent.exists():
-        shutil.copy2(OUT_FIG, ARTIFACT_FIG)
 
     import csv
     with OUT_FIG.with_suffix(".csv").open("w", newline="", encoding="utf-8") as fh:

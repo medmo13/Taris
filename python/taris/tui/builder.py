@@ -117,15 +117,18 @@ class ModOp:
 
 
 PRESET_SPECS: dict[str, tuple[BuilderSpec, list[ModOp]]] = {
-    "Diamond Si": (
+    "Si(001) Hemisphere": (
         BuilderSpec(
-            source_mode="crystal_bulk",
+            source_mode="crystal_surface",
             formula_or_path="Si",
             crystalstructure="diamond",
             a_ang=5.431,
-            shape="sphere",
-            radius_ang=4.8,
-            absorber="bulk",
+            facet=(0, 0, 1),
+            layers=6,
+            vacuum_ang=12.0,
+            shape="hemisphere",
+            radius_ang=5.8,
+            absorber="subsurface",
             core_hole="2p",
         ),
         [],
@@ -175,15 +178,18 @@ PRESET_SPECS: dict[str, tuple[BuilderSpec, list[ModOp]]] = {
         ),
         [],
     ),
-    "Zincblende GaAs": (
+    "GaAs(001) Hemisphere": (
         BuilderSpec(
-            source_mode="crystal_bulk",
+            source_mode="crystal_surface",
             formula_or_path="GaAs",
             crystalstructure="zincblende",
             a_ang=5.653,
-            shape="sphere",
-            radius_ang=5.0,
-            absorber="bulk",
+            facet=(0, 0, 1),
+            layers=6,
+            vacuum_ang=12.0,
+            shape="hemisphere",
+            radius_ang=6.0,
+            absorber="subsurface",
             absorber_symbol="Ga",
             core_hole="3d",
         ),
@@ -209,6 +215,10 @@ PRESET_SPECS: dict[str, tuple[BuilderSpec, list[ModOp]]] = {
 }
 
 PRESET_NAMES = tuple(PRESET_SPECS.keys())
+PRESET_ALIASES: dict[str, str] = {
+    "Diamond Si": "Si(001) Hemisphere",
+    "Zincblende GaAs": "GaAs(001) Hemisphere",
+}
 
 
 def parse_facet(text: str) -> tuple[int, int, int]:

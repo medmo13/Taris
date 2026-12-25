@@ -1,0 +1,522 @@
+{
+  "summary": {
+    "main_file": "main.tex",
+    "uses_mst_notation": false,
+    "n_figures_main": 8,
+    "figures_main": [
+      "fig0_architecture.pdf",
+      "fig1_analytical_convergence.pdf",
+      "fig2_stereograms.pdf",
+      "fig3_1d_and_arpefs.pdf",
+      "fig4_relativistic_and_optical.pdf",
+      "fig6_v014_empty_spheres.pdf",
+      "fig5_gpu_precision_and_scaling.pdf",
+      "fig8_cross_code_speed.pdf"
+    ],
+    "n_labels": 31,
+    "n_unreferenced_labels": 8,
+    "intro_citation_isolation": "0/9",
+    "macro_redundancy_hits": [],
+    "counts_by_severity": {
+      "Critical": 41,
+      "High": 0,
+      "Medium": 2,
+      "Low": 11
+    },
+    "counts_by_layer": {
+      "L1": 5,
+      "L2": 0,
+      "L3": 0,
+      "L4": 15,
+      "L5": 34
+    }
+  },
+  "findings": [
+    {
+      "layer": "L4",
+      "severity": "Critical",
+      "location": "abstract.tex:1",
+      "category": "Reference-code bleed (abstract)",
+      "passage": "EDAC",
+      "evidence": "External code 'EDAC' mentioned in abstract; confine peer codes to validation/SI.",
+      "action": "Delete"
+    },
+    {
+      "layer": "L4",
+      "severity": "Critical",
+      "location": "abstract.tex:1",
+      "category": "Reference-code bleed (abstract)",
+      "passage": "MsSpec",
+      "evidence": "External code 'MsSpec' mentioned in abstract; confine peer codes to validation/SI.",
+      "action": "Delete"
+    },
+    {
+      "layer": "L4",
+      "severity": "Critical",
+      "location": "main.tex:74",
+      "category": "Reference-code bleed (abstract)",
+      "passage": "MsSpec",
+      "evidence": "External code 'MsSpec' mentioned in abstract; confine peer codes to validation/SI.",
+      "action": "Delete"
+    },
+    {
+      "layer": "L4",
+      "severity": "Critical",
+      "location": "main.tex:74",
+      "category": "Reference-code bleed (abstract)",
+      "passage": "EDAC",
+      "evidence": "External code 'EDAC' mentioned in abstract; confine peer codes to validation/SI.",
+      "action": "Delete"
+    },
+    {
+      "layer": "L4",
+      "severity": "Critical",
+      "location": "main.tex:74",
+      "category": "Reference-code bleed (abstract)",
+      "passage": "FEFF",
+      "evidence": "External code 'FEFF' mentioned in abstract; confine peer codes to validation/SI.",
+      "action": "Delete"
+    },
+    {
+      "layer": "L4",
+      "severity": "Critical",
+      "location": "main.tex:76",
+      "category": "Reference-code bleed (abstract)",
+      "passage": "MsSpec-1.0",
+      "evidence": "External code 'MsSpec-1.0' mentioned in abstract; confine peer codes to validation/SI.",
+      "action": "Delete"
+    },
+    {
+      "layer": "L4",
+      "severity": "Critical",
+      "location": "s1_intro.tex:9",
+      "category": "Reference-code bleed (introduction)",
+      "passage": "MsSpec",
+      "evidence": "External code 'MsSpec' mentioned in introduction; confine peer codes to validation/SI.",
+      "action": "Delete"
+    },
+    {
+      "layer": "L4",
+      "severity": "Critical",
+      "location": "s1_intro.tex:9",
+      "category": "Reference-code bleed (introduction)",
+      "passage": "EDAC",
+      "evidence": "External code 'EDAC' mentioned in introduction; confine peer codes to validation/SI.",
+      "action": "Delete"
+    },
+    {
+      "layer": "L4",
+      "severity": "Critical",
+      "location": "s1_intro.tex:9",
+      "category": "Reference-code bleed (introduction)",
+      "passage": "FEFF",
+      "evidence": "External code 'FEFF' mentioned in introduction; confine peer codes to validation/SI.",
+      "action": "Delete"
+    },
+    {
+      "layer": "L4",
+      "severity": "Critical",
+      "location": "s3_architecture.tex:20",
+      "category": "Legacy Fortran/routine leak",
+      "passage": "tmatrix.tl",
+      "evidence": "Internal legacy routine/filename leaked into standalone manuscript.",
+      "action": "Delete"
+    },
+    {
+      "layer": "L1",
+      "severity": "Medium",
+      "location": "s4_validation.tex:27",
+      "category": "AI-slop / hype phrasing",
+      "passage": "intricate",
+      "evidence": "Formulaic/promotional term in Physical validation and cross-code consistency.",
+      "action": "Simplify"
+    },
+    {
+      "layer": "L1",
+      "severity": "Medium",
+      "location": "s4_validation.tex:84",
+      "category": "AI-slop / hype phrasing",
+      "passage": "underscoring",
+      "evidence": "Formulaic/promotional term in Physical validation and cross-code consistency.",
+      "action": "Simplify"
+    },
+    {
+      "layer": "L1",
+      "severity": "Low",
+      "location": "data/main_perf_table.tex:1",
+      "category": "Exclamation mark",
+      "passage": "\\begin{table}[!htbp]",
+      "evidence": "Exclamation marks do not belong in formal scientific prose.",
+      "action": "Simplify"
+    },
+    {
+      "layer": "L1",
+      "severity": "Low",
+      "location": "data/main_perf_table.tex:6",
+      "category": "Exclamation mark",
+      "passage": "\\resizebox{\\textwidth}{!}{",
+      "evidence": "Exclamation marks do not belong in formal scientific prose.",
+      "action": "Simplify"
+    },
+    {
+      "layer": "L1",
+      "severity": "Low",
+      "location": "s5_perf.tex:22",
+      "category": "Exclamation mark",
+      "passage": "\\begin{figure}[!htbp]",
+      "evidence": "Exclamation marks do not belong in formal scientific prose.",
+      "action": "Simplify"
+    },
+    {
+      "layer": "L4",
+      "severity": "Critical",
+      "location": "s6_concl.tex:3",
+      "category": "Reference-code bleed (conclusions)",
+      "passage": "MsSpec",
+      "evidence": "External code 'MsSpec' mentioned in conclusions; confine peer codes to validation/SI.",
+      "action": "Delete"
+    },
+    {
+      "layer": "L4",
+      "severity": "Critical",
+      "location": "s6_concl.tex:3",
+      "category": "Reference-code bleed (conclusions)",
+      "passage": "EDAC",
+      "evidence": "External code 'EDAC' mentioned in conclusions; confine peer codes to validation/SI.",
+      "action": "Delete"
+    },
+    {
+      "layer": "L4",
+      "severity": "Critical",
+      "location": "s6_concl.tex:3",
+      "category": "Reference-code bleed (conclusions)",
+      "passage": "FEFF",
+      "evidence": "External code 'FEFF' mentioned in conclusions; confine peer codes to validation/SI.",
+      "action": "Delete"
+    },
+    {
+      "layer": "L4",
+      "severity": "Critical",
+      "location": "s6_concl.tex:5",
+      "category": "Reference-code bleed (conclusions)",
+      "passage": "FEFF",
+      "evidence": "External code 'FEFF' mentioned in conclusions; confine peer codes to validation/SI.",
+      "action": "Delete"
+    },
+    {
+      "layer": "L4",
+      "severity": "Critical",
+      "location": "main.tex",
+      "category": "Missing mst_notation.sty",
+      "passage": "No \\usepackage{mst_notation}",
+      "evidence": "Must load mst_notation.sty from /home/mohammed/Desktop/REAL-WORK/00000000000MST/.",
+      "action": "Correct"
+    },
+    {
+      "layer": "L5",
+      "severity": "Low",
+      "location": "s1_intro.tex:1",
+      "category": "Unreferenced label (cross-section ref)",
+      "passage": "sec:intro",
+      "evidence": "Label 'sec:intro' declared in 'Introduction' is never referenced in main text.",
+      "action": "Verify"
+    },
+    {
+      "layer": "L5",
+      "severity": "Low",
+      "location": "s2_theory.tex:13",
+      "category": "Unreferenced label (cross-section ref)",
+      "passage": "eq:kkr_G0",
+      "evidence": "Label 'eq:kkr_G0' declared in 'Theoretical formulation' is never referenced in main text.",
+      "action": "Verify"
+    },
+    {
+      "layer": "L5",
+      "severity": "Low",
+      "location": "s2_theory.tex:26",
+      "category": "Unreferenced label (cross-section ref)",
+      "passage": "eq:ped_cross",
+      "evidence": "Label 'eq:ped_cross' declared in 'Theoretical formulation' is never referenced in main text.",
+      "action": "Verify"
+    },
+    {
+      "layer": "L5",
+      "severity": "Low",
+      "location": "s2_theory.tex:61",
+      "category": "Unreferenced label (cross-section ref)",
+      "passage": "eq:hl_sigma",
+      "evidence": "Label 'eq:hl_sigma' declared in 'Theoretical formulation' is never referenced in main text.",
+      "action": "Verify"
+    },
+    {
+      "layer": "L5",
+      "severity": "Low",
+      "location": "s2_theory.tex:79",
+      "category": "Unreferenced label (cross-section ref)",
+      "passage": "eq:t_matrix_def",
+      "evidence": "Label 'eq:t_matrix_def' declared in 'Theoretical formulation' is never referenced in main text.",
+      "action": "Verify"
+    },
+    {
+      "layer": "L5",
+      "severity": "Low",
+      "location": "s3_architecture.tex:9",
+      "category": "Unreferenced label (cross-section ref)",
+      "passage": "sec:arch_flow",
+      "evidence": "Label 'sec:arch_flow' declared in 'Numerical methods and architecture' is never referenced in main text.",
+      "action": "Verify"
+    },
+    {
+      "layer": "L5",
+      "severity": "Low",
+      "location": "s3_architecture.tex:28",
+      "category": "Unreferenced label (cross-section ref)",
+      "passage": "sec:arch_ecosystem",
+      "evidence": "Label 'sec:arch_ecosystem' declared in 'Numerical methods and architecture' is never referenced in main text.",
+      "action": "Verify"
+    },
+    {
+      "layer": "L5",
+      "severity": "Low",
+      "location": "s4_validation.tex:73",
+      "category": "Unreferenced label (cross-section ref)",
+      "passage": "sec:val_es",
+      "evidence": "Label 'sec:val_es' declared in 'Physical validation and cross-code consistency' is never referenced in main text.",
+      "action": "Verify"
+    },
+    {
+      "layer": "L5",
+      "severity": "Critical",
+      "location": "main.tex",
+      "category": "Missing bibliography entry",
+      "passage": "Andersen1975",
+      "evidence": "Cited key has no \\bibitem entry.",
+      "action": "Correct"
+    },
+    {
+      "layer": "L5",
+      "severity": "Critical",
+      "location": "main.tex",
+      "category": "Missing bibliography entry",
+      "passage": "Chen1998",
+      "evidence": "Cited key has no \\bibitem entry.",
+      "action": "Correct"
+    },
+    {
+      "layer": "L5",
+      "severity": "Critical",
+      "location": "main.tex",
+      "category": "Missing bibliography entry",
+      "passage": "Despont2006",
+      "evidence": "Cited key has no \\bibitem entry.",
+      "action": "Correct"
+    },
+    {
+      "layer": "L5",
+      "severity": "Critical",
+      "location": "main.tex",
+      "category": "Missing bibliography entry",
+      "passage": "Fadley1993",
+      "evidence": "Cited key has no \\bibitem entry.",
+      "action": "Correct"
+    },
+    {
+      "layer": "L5",
+      "severity": "Critical",
+      "location": "main.tex",
+      "category": "Missing bibliography entry",
+      "passage": "GarciaDeAbajo2001",
+      "evidence": "Cited key has no \\bibitem entry.",
+      "action": "Correct"
+    },
+    {
+      "layer": "L5",
+      "severity": "Critical",
+      "location": "main.tex",
+      "category": "Missing bibliography entry",
+      "passage": "Hara1967",
+      "evidence": "Cited key has no \\bibitem entry.",
+      "action": "Correct"
+    },
+    {
+      "layer": "L5",
+      "severity": "Critical",
+      "location": "main.tex",
+      "category": "Missing bibliography entry",
+      "passage": "Hedin1969",
+      "evidence": "Cited key has no \\bibitem entry.",
+      "action": "Correct"
+    },
+    {
+      "layer": "L5",
+      "severity": "Critical",
+      "location": "main.tex",
+      "category": "Missing bibliography entry",
+      "passage": "Jones1998",
+      "evidence": "Cited key has no \\bibitem entry.",
+      "action": "Correct"
+    },
+    {
+      "layer": "L5",
+      "severity": "Critical",
+      "location": "main.tex",
+      "category": "Missing bibliography entry",
+      "passage": "Kas2007",
+      "evidence": "Cited key has no \\bibitem entry.",
+      "action": "Correct"
+    },
+    {
+      "layer": "L5",
+      "severity": "Critical",
+      "location": "main.tex",
+      "category": "Missing bibliography entry",
+      "passage": "Koelling1977",
+      "evidence": "Cited key has no \\bibitem entry.",
+      "action": "Correct"
+    },
+    {
+      "layer": "L5",
+      "severity": "Critical",
+      "location": "main.tex",
+      "category": "Missing bibliography entry",
+      "passage": "Larsen2017",
+      "evidence": "Cited key has no \\bibitem entry.",
+      "action": "Correct"
+    },
+    {
+      "layer": "L5",
+      "severity": "Critical",
+      "location": "main.tex",
+      "category": "Missing bibliography entry",
+      "passage": "Lee1977",
+      "evidence": "Cited key has no \\bibitem entry.",
+      "action": "Correct"
+    },
+    {
+      "layer": "L5",
+      "severity": "Critical",
+      "location": "main.tex",
+      "category": "Missing bibliography entry",
+      "passage": "Lowdin1956",
+      "evidence": "Cited key has no \\bibitem entry.",
+      "action": "Correct"
+    },
+    {
+      "layer": "L5",
+      "severity": "Critical",
+      "location": "main.tex",
+      "category": "Missing bibliography entry",
+      "passage": "Mattheiss1964",
+      "evidence": "Cited key has no \\bibitem entry.",
+      "action": "Correct"
+    },
+    {
+      "layer": "L5",
+      "severity": "Critical",
+      "location": "main.tex",
+      "category": "Missing bibliography entry",
+      "passage": "MustreDeLeon1991",
+      "evidence": "Cited key has no \\bibitem entry.",
+      "action": "Correct"
+    },
+    {
+      "layer": "L5",
+      "severity": "Critical",
+      "location": "main.tex",
+      "category": "Missing bibliography entry",
+      "passage": "Pendry1980",
+      "evidence": "Cited key has no \\bibitem entry.",
+      "action": "Correct"
+    },
+    {
+      "layer": "L5",
+      "severity": "Critical",
+      "location": "main.tex",
+      "category": "Missing bibliography entry",
+      "passage": "Rehr1990",
+      "evidence": "Cited key has no \\bibitem entry.",
+      "action": "Correct"
+    },
+    {
+      "layer": "L5",
+      "severity": "Critical",
+      "location": "main.tex",
+      "category": "Missing bibliography entry",
+      "passage": "Rehr2000",
+      "evidence": "Cited key has no \\bibitem entry.",
+      "action": "Correct"
+    },
+    {
+      "layer": "L5",
+      "severity": "Critical",
+      "location": "main.tex",
+      "category": "Missing bibliography entry",
+      "passage": "Rehr2010",
+      "evidence": "Cited key has no \\bibitem entry.",
+      "action": "Correct"
+    },
+    {
+      "layer": "L5",
+      "severity": "Critical",
+      "location": "main.tex",
+      "category": "Missing bibliography entry",
+      "passage": "Salvat2019",
+      "evidence": "Cited key has no \\bibitem entry.",
+      "action": "Correct"
+    },
+    {
+      "layer": "L5",
+      "severity": "Critical",
+      "location": "main.tex",
+      "category": "Missing bibliography entry",
+      "passage": "Sebilleau2006",
+      "evidence": "Cited key has no \\bibitem entry.",
+      "action": "Correct"
+    },
+    {
+      "layer": "L5",
+      "severity": "Critical",
+      "location": "main.tex",
+      "category": "Missing bibliography entry",
+      "passage": "Sebilleau2011",
+      "evidence": "Cited key has no \\bibitem entry.",
+      "action": "Correct"
+    },
+    {
+      "layer": "L5",
+      "severity": "Critical",
+      "location": "main.tex",
+      "category": "Missing bibliography entry",
+      "passage": "Sebilleau2018",
+      "evidence": "Cited key has no \\bibitem entry.",
+      "action": "Correct"
+    },
+    {
+      "layer": "L5",
+      "severity": "Critical",
+      "location": "main.tex",
+      "category": "Missing bibliography entry",
+      "passage": "Stobbe1930",
+      "evidence": "Cited key has no \\bibitem entry.",
+      "action": "Correct"
+    },
+    {
+      "layer": "L5",
+      "severity": "Critical",
+      "location": "main.tex",
+      "category": "Missing bibliography entry",
+      "passage": "Tanuma1994",
+      "evidence": "Cited key has no \\bibitem entry.",
+      "action": "Correct"
+    },
+    {
+      "layer": "L5",
+      "severity": "Critical",
+      "location": "main.tex",
+      "category": "Missing bibliography entry",
+      "passage": "Zabinsky1995",
+      "evidence": "Cited key has no \\bibitem entry.",
+      "action": "Correct"
+    }
+  ]
+}

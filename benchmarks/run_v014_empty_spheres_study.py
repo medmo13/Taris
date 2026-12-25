@@ -248,13 +248,14 @@ def _run_edac_taris_cluster(
 def study_open_semiconductor(
     name: str, element: str, crystalstructure: str, a_ang: float, abs_sym: str, level: str, e_kin: float
 ) -> dict[str, Any]:
-    """Full MsSpec + EDAC + Taris Mode A BO comparison without vs with empty spheres."""
+    """Full MsSpec + EDAC + Taris Mode A BO comparison on oriented (001) flat-top hemispheres."""
     b = bulk(element, crystalstructure, a=a_ang, cubic=True)
+    slab = taris.surface.make_surface_slab(b, facet=(0, 0, 1), layers=6, vacuum=12.0)
     cl_base = taris.surface.carve_surface_cluster(
-        b.repeat((3, 3, 3)),
-        radius=5.6,
-        shape="sphere",
-        absorber="bulk",
+        slab,
+        radius=5.8 if element == "Si" else 6.0,
+        shape="hemisphere",
+        absorber="subsurface",
         absorber_symbol=abs_sym,
         core_hole=level,
         as_cluster=True,
@@ -396,8 +397,9 @@ def study_cu_arpefs_and_control() -> dict[str, Any]:
     _, chi_def, _ = _run_mscd_cu(res_def)
 
     def _exp_callback(aug_cl: taris.Cluster, params: dict[str, float], res_t: taris.TarisResult) -> float:
-        # Match baseline v0 shift cleanly via MSCD's inner potential knob (or Taris v0_shift)
-        k_c, chi_c, chi_e = _run_mscd_cu(res_t, v0_inner=7.5 + params.get("v0_shift_ev", 0.0))
+        # res_t already incorporates params['v0_shift_ev'] once inside optimize_empty_spheres;
+        # note MSCD exports only real Cu scatterer phase shifts (0 Z=0 ES scatterers in incupk01.txt).
+        k_c, chi_c, chi_e = _run_mscd_cu(res_t, v0_inner=None)
         rf = compute_rfactors(k_c, chi_e, chi_c, v0i=0.20)
         return float(rf["R_P"])
 
@@ -406,18 +408,23 @@ def study_cu_arpefs_and_control() -> dict[str, Any]:
         level="3p",
         energies_ev=e_grid_ev,
         bounds={"r_min": (0.8, 1.3), "es_overlap": (0.0, 0.05), "at_overlap": (0.0, 0.14), "v0_shift_ev": (-4.0, 4.0)},
+        max_empty_spheres=0,
         n_init=5,
         n_iter=8,
         callback=_exp_callback,
     )
     res_bo = taris.Calculator(
         spectroscopy="PED", xc="hl", relativity="sr", lmax_mode="imposed", imposed_lmax=15,
-        v0_shift_ev=mode_b.best_params.get("v0_shift_ev", 0.0),
+        radius_overlapping=float(mode_b.best_params.get("at_overlap", 0.0)),
+        v0_shift_ev=float(mode_b.best_params.get("v0_shift_ev", 0.0)),
     ).calculate(mode_b.best_cluster, e_grid_ev, level="3p")
-    _, chi_bo, _ = _run_mscd_cu(res_bo, v0_inner=7.5 + mode_b.best_params.get("v0_shift_ev", 0.0))
+    _, chi_bo, _ = _run_mscd_cu(res_bo, v0_inner=None)
 
     return {
         "mode_a_n_es": int(mode_a.best_metrics["n_es"]),
+        "mode_b_n_es_in_mscd": 0,
+        "mode_a_base_emt_ev": float(mode_a.baseline_metrics["interstitial_std_ev"]),
+        "mode_a_best_emt_ev": float(mode_a.best_metrics["interstitial_std_ev"]),
         "mode_a_base_loss": mode_a.baseline_loss,
         "mode_a_best_loss": mode_a.best_loss,
         "mode_b_best_params": mode_b.best_params,
@@ -479,7 +486,7 @@ def study_s_ni001_experiment_and_surface_es() -> dict[str, Any]:
     _, chi_def, _ = _run_mscd_sni(res_def)
 
     def _exp_sni_callback(aug_cl: taris.Cluster, params: dict[str, float], res_t: taris.TarisResult) -> float:
-        k_c, chi_c, chi_e = _run_mscd_sni(res_t, v0_inner=4.7 + params.get("v0_shift_ev", 0.0))
+        k_c, chi_c, chi_e = _run_mscd_sni(res_t, v0_inner=None)
         return float(compute_rfactors(k_c, chi_e, chi_c, v0i=0.20)["R_P"])
 
     mode_b = taris.optimize_empty_spheres(
@@ -487,15 +494,17 @@ def study_s_ni001_experiment_and_surface_es() -> dict[str, Any]:
         level="1s",
         energies_ev=e_grid_ev,
         bounds={"r_min": (0.85, 1.3), "es_overlap": (0.0, 0.05), "at_overlap": (0.0, 0.14), "v0_shift_ev": (-4.0, 4.0)},
+        max_empty_spheres=0,
         n_init=5,
         n_iter=8,
         callback=_exp_sni_callback,
     )
     res_bo = taris.Calculator(
         spectroscopy="PED", xc="hl", relativity="sr", lmax_mode="imposed", imposed_lmax=15,
-        v0_shift_ev=mode_b.best_params.get("v0_shift_ev", 0.0),
+        radius_overlapping=float(mode_b.best_params.get("at_overlap", 0.0)),
+        v0_shift_ev=float(mode_b.best_params.get("v0_shift_ev", 0.0)),
     ).calculate(mode_b.best_cluster, e_grid_ev, level="1s")
-    _, chi_bo, _ = _run_mscd_sni(res_bo, v0_inner=4.7 + mode_b.best_params.get("v0_shift_ev", 0.0))
+    _, chi_bo, _ = _run_mscd_sni(res_bo, v0_inner=None)
 
     # Surface vacuum Mode A BO + MsSpec check on S/Ni(001) at 100 eV
     surf_bo = taris.optimize_empty_spheres(
@@ -553,6 +562,9 @@ def main() -> None:
         "s_ni001": sni,
     }
     OUT_JSON.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
+    pub_es = REPO_ROOT / "paper" / "pub1_cpc" / "data" / "v014_empty_spheres_results.json"
+    if pub_es.parent.exists():
+        pub_es.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
     print(f"Wrote {OUT_JSON}")
 
 

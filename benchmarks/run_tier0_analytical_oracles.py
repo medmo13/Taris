@@ -179,6 +179,7 @@ def oracle_2_dirac_relativistic_square_well() -> dict[str, Any]:
     err_plus = float(np.max(np.abs(out_so["t"] - t_plus_ex)))
     err_minus = float(np.max(np.abs(out_so["t_minus"][1:] - t_minus_ex[1:])))
     sr_vs_nr = float(np.max(np.abs(out_sr["t"] - out_nr["t"])))
+    so_vs_sr_l0 = float(abs(out_so["t"][0] - out_sr["t"][0]))
 
     return {
         "name": "Exact Relativistic Dirac Spherical Square Well",
@@ -188,6 +189,7 @@ def oracle_2_dirac_relativistic_square_well() -> dict[str, Any]:
         "max_abs_t_plus_err": err_plus,
         "max_abs_t_minus_err": err_minus,
         "sr_vs_nr_relativistic_shift": sr_vs_nr,
+        "so_vs_sr_l0_diff": so_vs_sr_l0,
         "max_so_split_err_rad": float(np.max(np.abs(so_split_num[1:] - so_split_ex[1:]))),
         "l_vals": list(range(lmax + 1)),
         "so_split_num_rad": [float(v) for v in so_split_num],
@@ -451,7 +453,10 @@ def main() -> None:
     }
 
     out_path = REPO_ROOT / "benchmarks" / "tier0_analytical_results.json"
+    pub_path = REPO_ROOT / "paper" / "pub1_cpc" / "data" / "tier0_analytical_results.json"
     out_path.write_text(json.dumps(results, indent=2), encoding="utf-8")
+    if pub_path.parent.exists():
+        pub_path.write_text(json.dumps(results, indent=2), encoding="utf-8")
     for k, v in results.items():
         print(f"{k}: passed={v['passed']}")
         for m in ("max_abs_t_err", "max_sigma_abs_rel_err", "max_abs_t_plus_err", "max_abs_t_minus_err",
