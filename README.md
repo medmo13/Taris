@@ -119,7 +119,7 @@ pip install "taris[tui]"
 taris tui                      # or: python3 -m taris tui --preset ped
 ```
 
-Features include a full general **Structure & Surface Builder** (any crystal or `.cif`/`.vasp`/`.extxyz`/`.json` atomic file, arbitrary `(h,k,l)` surface cleaving, all 5 cluster shapes — `hemisphere`, `lower_hemisphere`, `sphere`, `cylinder`, `cone` — general absorber selectors, stackable adsorbates/adatoms, vacancies, substitutionals, interstitials, layer relaxation, and Voronoi `Z=0` empty spheres with undo/reset), live 24-bit half-block ray-traced 3D cluster preview, prototype muffin-tin & BO empty-sphere Unicode Braille plots, T-matrix telemetry (`l_max`, `V0`, unitarity, GPU VRAM & promoted $\ell > 14$), and one-key export to exact reproducible `.py`, HDF5, `MsSpec`, `EDAC`, `MSCD`, `.extxyz`, and ray-traced `.png`.
+Features include a full general **Structure & Surface Builder** (any crystal or `.cif`/`.vasp`/`.extxyz`/`.json` atomic file, arbitrary `(h,k,l)` surface cleaving, all 5 cluster shapes — `hemisphere`, `lower_hemisphere`, `sphere`, `cylinder`, `cone` — general absorber selectors, stackable adsorbates/adatoms, vacancies, substitutionals, interstitials, layer relaxation, and Voronoi `Z=0` empty spheres with undo/reset), live 24-bit half-block ray-traced 3D cluster preview, prototype muffin-tin & BO empty-sphere Unicode Braille plots, T-matrix telemetry (`l_max`, `V0`, unitarity, GPU VRAM & promoted $\ell \ge 14$), and one-key export to exact reproducible `.py`, HDF5, `MsSpec`, `EDAC`, `MSCD`, `.extxyz`, and ray-traced `.png`.
 
 ---
 

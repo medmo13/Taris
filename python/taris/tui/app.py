@@ -1346,7 +1346,7 @@ class TarisTUI(App[None]):
             f"[bold]l_max:[/] {tm.max_l_global}  "
             f"[bold]V0:[/] {v0_ev.real:.2f}{v0_ev.imag:+.2f}i eV  "
             f"[bold]Unit:[/] {passiv:.1e}  "
-            f"[bold]VRAM:[/] {vram:.1f}M (l>14:{prom})"
+            f"[bold]VRAM:[/] {vram:.1f}M (l>=14:{prom})"
         )
 
         p0_rows = sorted(
