@@ -786,7 +786,7 @@ class TarisTUI(App[None]):
         tbl_p = self.query_one("#tbl-protos", DataTable)
         tbl_p.add_columns("Proto", "Z", "Elem", "r_MT (Å)", "Count", "V_cons (eV)", "r_s_int (a₀)")
         tbl_r = self.query_one("#tbl-radial", DataTable)
-        tbl_r.add_columns("E (eV)", "l_max", "Re V0 (eV)", "Im V0 (eV)", "max|t_l|", "|E1| (Bohr)", "|E2| (Bohr²)")
+        tbl_r.add_columns("E (eV)", "l_max", "Re V0 (eV)", "Im V0 (eV)", "max|t_l|", "|E1| (Bohr^5/2)", "|E2| (Bohr^7/2)")
 
         gpu_txt = f"CUDA GPU ({taris.gpu_device_info().get('name', 'GPU')})" if taris.gpu_available() else "CPU-only"
         self._log(f"[bold #38bdf8]Taris v{taris.__version__}[/] ready — {gpu_txt}.")
