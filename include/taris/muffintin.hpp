@@ -35,8 +35,10 @@ struct PrototypePotential {
     int z;
     bool is_absorber;
     int species_index;
+    int initial_species_index = -1; /* Unperturbed initial-state species (no core hole) for Final-State Rule */
     double r_mt_bohr;
     double r_ws_bohr;
+    double r_norman_bohr = 0.0;     /* Integrated Norman charge-neutrality radius R_N (Bohr) when computed */
     double v0_coul_plus_x_ry;       /* Static interstitial v_cons estimate (Ry) */
     std::vector<double> r;          /* Radial mesh (Bohr) */
     std::vector<double> rho_rad;    /* 4*pi*r^2*rho(r) after Mattheiss superposition */

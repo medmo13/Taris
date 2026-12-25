@@ -919,6 +919,7 @@ __device__ inline T dev_eval_hl_real_table(
     int ie,
     T rs_safe,
     T u_rs,
+    T e_kin,
     const double* hl_meta,
     const double* hl_coeffs,
     const int* hl_n) {
@@ -927,7 +928,9 @@ __device__ inline T dev_eval_hl_real_table(
     const double rs_max_d = m[1];
     const double rs_d = static_cast<double>(rs_safe);
     if (rs_d < rs_min_d * (1.0 - 1e-6) || rs_d > rs_max_d * (1.0 + 1e-6)) {
-        return T(0);
+        T exact_re = T(0), dummy_im = T(0);
+        dev_eval_hl(rs_safe, e_kin, true, false, &exact_re, &dummy_im);
+        return exact_re;
     }
     const T u_min = static_cast<T>(m[2]);
     const T u_max = static_cast<T>(m[3]);
@@ -1038,13 +1041,13 @@ __global__ void eval_vopt_kernel(
         dev_eval_hl(rs_i, e_kin, false, true, &dummy_re, &vxc_im);
     } else if (xc_mode == 2 /* HedinLundqvistReal */) {
         if (hl_meta != nullptr) {
-            vxc_re = dev_eval_hl_real_table<T>(ie, rs_i, u_rs_i, hl_meta, hl_coeffs, hl_n);
+            vxc_re = dev_eval_hl_real_table<T>(ie, rs_i, u_rs_i, e_kin, hl_meta, hl_coeffs, hl_n);
         } else {
             dev_eval_hl(rs_i, e_kin, true, false, &vxc_re, &vxc_im);
         }
     } else {
         if (hl_meta != nullptr) {
-            vxc_re = dev_eval_hl_real_table<T>(ie, rs_i, u_rs_i, hl_meta, hl_coeffs, hl_n);
+            vxc_re = dev_eval_hl_real_table<T>(ie, rs_i, u_rs_i, e_kin, hl_meta, hl_coeffs, hl_n);
             T dummy_re = T(0);
             dev_eval_hl(rs_i, e_kin, false, true, &dummy_re, &vxc_im);
         } else {
@@ -1513,7 +1516,8 @@ __global__ void continuum_rk4_coop_kernel(
             pack(rb, v_mt, 0, 1);
         }
         if constexpr (RelMode == 1) {
-            s_m_mt = DevComplex<T>(T(1), T(0)) + (e_tot_ha - v_mt) * inv_2c2;
+            /* Match across R_MT potential jump using exterior M_ext(V_0), matching Dirac SO at l=0 */
+            s_m_mt = DevComplex<T>(T(1), T(0)) + (e_tot_ha - v0_ha) * inv_2c2;
         }
     }
     __syncthreads();
@@ -2736,7 +2740,7 @@ int compute_tmatrix_gpu(
                 if ((precision == 2 || precision == 3) && l >= l_promote_thresh) {
                     ++promoted_l_count;
                 }
-                if (keep_wf_proto && l <= 6) {
+                if (keep_wf_proto && l <= 8) {
                     task_wf_slot.push_back(wf_slot_count++);
                 } else {
                     task_wf_slot.push_back(-1);
@@ -3143,6 +3147,22 @@ int compute_tmatrix_gpu(
                     ch.p_plus[k] = cd(h_wf_pre[base + k], h_wf_pim[base + k]) * norm;
                     ch.q_plus[k] = cd(h_wf_qre[base + k], h_wf_qim[base + k]) * norm;
                 }
+                ch.has_mt_endpoint = true;
+                ch.p_mt_plus = ext_mt;
+                const cd e_tot_ha_c(0.5 * (energies_ry[ie] + mt.ef_tr_ry), 0.0);
+                const cd v0_ha_c(v0_ha_re[ie], v0_ha_im[ie]);
+                if (opt.mode == cont::RelativisticMode::NR) {
+                    ch.q_mt_plus = cd(0.0, 0.0);
+                } else if (opt.mode == cont::RelativisticMode::SR) {
+                    const cd m_ext = 1.0 + (e_tot_ha_c - v0_ha_c) / (2.0 * c_au * c_au);
+                    ch.q_mt_plus = (log_d0 * ext_mt) / (2.0 * m_ext * c_au);
+                } else {
+                    const double kap_p_d = -static_cast<double>(l + 1);
+                    const cd denom_so = 2.0 * c_au + (e_tot_ha_c - v0_ha_c) / c_au;
+                    ch.q_mt_plus = (std::abs(denom_so) > 1e-30)
+                        ? ((log_d0 - (-kap_p_d - 1.0) / r_mt) * ext_mt / denom_so)
+                        : cd(0.0, 0.0);
+                }
             }
 
             if (opt.mode == cont::RelativisticMode::SO && l >= 1) {
@@ -3167,6 +3187,14 @@ int compute_tmatrix_gpu(
                         ch.p_minus[k] = cd(h_wf_pre[base + k], h_wf_pim[base + k]) * norm;
                         ch.q_minus[k] = cd(h_wf_qre[base + k], h_wf_qim[base + k]) * norm;
                     }
+                    const cd e_tot_ha_c(0.5 * (energies_ry[ie] + mt.ef_tr_ry), 0.0);
+                    const cd v0_ha_c(v0_ha_re[ie], v0_ha_im[ie]);
+                    const double kap_m_d = static_cast<double>(l);
+                    const cd denom_so = 2.0 * c_au + (e_tot_ha_c - v0_ha_c) / c_au;
+                    ch.p_mt_minus = ext_mt;
+                    ch.q_mt_minus = (std::abs(denom_so) > 1e-30)
+                        ? ((log_d1 - (-kap_m_d - 1.0) / r_mt) * ext_mt / denom_so)
+                        : cd(0.0, 0.0);
                 }
             } else if (opt.mode == cont::RelativisticMode::SO && l == 0) {
                 ch.t_minus = cd(0.0, 0.0);
@@ -3177,6 +3205,8 @@ int compute_tmatrix_gpu(
                 if (!ch.p_plus.empty()) {
                     ch.p_minus = ch.p_plus;
                     ch.q_minus = ch.q_plus;
+                    ch.p_mt_minus = ch.p_mt_plus;
+                    ch.q_mt_minus = ch.q_mt_plus;
                 }
             }
 

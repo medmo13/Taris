@@ -184,6 +184,7 @@ void integrate_sr_channel(
     cd e_tot_ha,
     const std::vector<double>& r,
     const std::vector<cd>& v_ha,
+    cd v0_ha,
     cd* out_log_deriv,
     std::vector<cd>& out_p,
     std::vector<cd>& out_q,
@@ -275,7 +276,10 @@ void integrate_sr_channel(
         phi_mt += (dx_rem / 6.0) * (k1q + 2.0 * k2q + 2.0 * k3q + k4q);
     }
 
-    const cd m_mt = 1.0 + (e_tot_ha - v_mt) * inv_2c2;
+    /* Koelling-Harmon boundary matching across potential step V(R_MT^-) -> V_0:
+     * P_l and Phi_l = c*Q_l are continuous across r = R_MT, so exterior R'_l/R_l uses M_ext(V_0)!
+     */
+    const cd m_mt = 1.0 + (e_tot_ha - v0_ha) * inv_2c2;
     *out_p_mt = p_mt;
     *out_log_deriv = (2.0 * m_mt * phi_mt) / p_mt;
 }
@@ -1370,7 +1374,7 @@ PrototypeEnergyScattering solve_prototype_continuum_impl(
             pc_sr.inv_2rM_rm_re = itr_rm.real(); pc_sr.inv_2rM_rm_im = itr_rm.imag();
             pc_sr.r_vme_rm_re = rve_rm.real(); pc_sr.r_vme_rm_im = rve_rm.imag();
         }
-        pc_sr.m_mt = 1.0 + (e_tot_ha - v_mt) * inv_2c2;
+        pc_sr.m_mt = 1.0 + (e_tot_ha - v0_ha) * inv_2c2;
     } else {
         const double inv_c = 1.0 / c_au;
         const double two_c = 2.0 * c_au;
@@ -1499,6 +1503,13 @@ PrototypeEnergyScattering solve_prototype_continuum_impl(
                         ch.p_plus[k] *= norm_p;
                         ch.q_plus[k] *= norm_p;
                     }
+                    const double kap_p_d = -static_cast<double>(l + 1);
+                    const cd denom_so = 2.0 * c_au + (e_tot_ha - v0_ha) / c_au;
+                    ch.has_mt_endpoint = true;
+                    ch.p_mt_plus = ext_p;
+                    ch.q_mt_plus = (std::abs(denom_so) > 1e-30)
+                        ? ((log_dp[j] - (-kap_p_d - 1.0) / r_mt) * ext_p / denom_so)
+                        : cd(0.0, 0.0);
                 }
                 if (l == 0) {
                     ch.t_minus = cd(0.0, 0.0);
@@ -1533,6 +1544,12 @@ PrototypeEnergyScattering solve_prototype_continuum_impl(
                         ch.p_minus[k] *= norm_m;
                         ch.q_minus[k] *= norm_m;
                     }
+                    const double kap_m_d = static_cast<double>(l);
+                    const cd denom_so = 2.0 * c_au + (e_tot_ha - v0_ha) / c_au;
+                    ch.p_mt_minus = ext_m;
+                    ch.q_mt_minus = (std::abs(denom_so) > 1e-30)
+                        ? ((log_dm[m] - (-kap_m_d - 1.0) / r_mt) * ext_m / denom_so)
+                        : cd(0.0, 0.0);
                 }
             }
         }
@@ -1560,13 +1577,19 @@ PrototypeEnergyScattering solve_prototype_continuum_impl(
                     const cd ext_mt = r_mt * (j_l + i_unit * ch.t * h_plus);
                     const cd norm = (std::abs(p_mtp[j]) > 1e-300) ? (ext_mt / p_mtp[j]) : cd(1.0, 0.0);
                     for (size_t k = 0; k <= i_mt; ++k) ch.p_plus[k] *= norm;
+                    ch.has_mt_endpoint = true;
+                    ch.p_mt_plus = ext_mt;
                     if (opt.mode == RelativisticMode::NR) {
                         ch.q_plus.assign(nr, cd(0.0, 0.0));
+                        ch.q_mt_plus = cd(0.0, 0.0);
                     } else {
                         for (size_t k = 0; k <= i_mt; ++k) ch.q_plus[k] *= norm;
+                        ch.q_mt_plus = (log_dp[j] * ext_mt) / (2.0 * pc_sr.m_mt * c_au);
                     }
                     ch.p_minus = ch.p_plus;
                     ch.q_minus = ch.q_plus;
+                    ch.p_mt_minus = ch.p_mt_plus;
+                    ch.q_mt_minus = ch.q_mt_plus;
                 }
             }
         }
@@ -1991,7 +2014,7 @@ int solve_custom_potential_continuum(
             for (size_t k = 0; k <= i_mt; ++k) p_plus[k] *= norm;
         } else if (mode == RelativisticMode::SR) {
             cd log_d, p_mt;
-            integrate_sr_channel(l, z_cusp, c_au, r_mt_bohr, i_mt, nr, h, e_tot_ha, r, v_ha,
+            integrate_sr_channel(l, z_cusp, c_au, r_mt_bohr, i_mt, nr, h, e_tot_ha, r, v_ha, v0_ha,
                                  &log_d, p_plus, q_plus, &p_mt);
             const cd tan_d = matching_tan_delta(k_eff, log_d, j_l, y_l, dj_l, dy_l);
             t = tan_delta_to_t(tan_d, &del);

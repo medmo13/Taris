@@ -753,8 +753,15 @@ def find_void_candidates(
 
     Returns ``(centers_angstrom [K, 3], clearance_radii_angstrom [K])`` sorted by descending radius.
     """
-    from scipy.spatial import Delaunay
     from .atomic import atomic_z_from_symbol
+
+    try:
+        from scipy.spatial import Delaunay, QhullError
+        has_scipy_delaunay = True
+    except ImportError:
+        Delaunay = None  # type: ignore[assignment]
+        QhullError = Exception  # type: ignore[assignment,misc]
+        has_scipy_delaunay = False
 
     is_cl = isinstance(atoms_or_cluster, Cluster)
     if is_cl:
@@ -784,64 +791,81 @@ def find_void_candidates(
     r_env = float(np.max(np.linalg.norm(pos - center_geom[None, :], axis=1)))
     nn_scale = float(np.median(r_at)) * 2.0
 
-    from scipy.spatial import QhullError
-
-    try:
-        tri = Delaunay(pos)
-    except QhullError:
-        return np.zeros((0, 3), dtype=np.float64), np.zeros(0, dtype=np.float64)
-    simplices = pos[tri.simplices]  # (M, 4, 3)
-    p0 = simplices[:, 0, :]
-    a = simplices[:, 1, :] - p0
-    b = simplices[:, 2, :] - p0
-    c = simplices[:, 3, :] - p0
-    M = np.stack([a, b, c], axis=1)  # (M, 3, 3)
-    dets = np.linalg.det(M)
-    edge_max = np.max(np.linalg.norm(M, axis=2), axis=1)
-    good = (np.abs(dets) > 1e-3 * (nn_scale ** 3)) & (edge_max < 3.2 * max(1.0, nn_scale))
-
     cand_pts: list[np.ndarray] = []
-    if np.any(good):
-        Mg = M[good]
-        p0g = p0[good]
-        rhs = 0.5 * np.sum(Mg * Mg, axis=2)
-        offsets = np.linalg.solve(Mg, rhs[..., None])[..., 0]
-        centers = p0g + offsets
-        inside = (tri.find_simplex(centers) >= 0) & (
-            np.linalg.norm(centers - center_geom[None, :], axis=1) <= 0.96 * r_env
-        )
-        if np.any(inside):
-            cand_pts.extend(centers[inside])
+    if has_scipy_delaunay:
+        try:
+            tri = Delaunay(pos)
+        except QhullError:
+            return np.zeros((0, 3), dtype=np.float64), np.zeros(0, dtype=np.float64)
+        simplices = pos[tri.simplices]  # (M, 4, 3)
+        p0 = simplices[:, 0, :]
+        a = simplices[:, 1, :] - p0
+        b = simplices[:, 2, :] - p0
+        c = simplices[:, 3, :] - p0
+        M = np.stack([a, b, c], axis=1)  # (M, 3, 3)
+        dets = np.linalg.det(M)
+        edge_max = np.max(np.linalg.norm(M, axis=2), axis=1)
+        good = (np.abs(dets) > 1e-3 * (nn_scale ** 3)) & (edge_max < 3.2 * max(1.0, nn_scale))
 
-    if include_surface_vacuum and n_real >= 6:
-        z_top = float(np.max(pos[:, 2]))
-        top_mask = pos[:, 2] >= (z_top - 0.85)
-        if int(np.sum(top_mask)) >= 3:
-            xy_top = pos[top_mask, :2]
-            z_mean_top = float(np.mean(pos[top_mask, 2]))
-            try:
-                tri2 = Delaunay(xy_top)
-            except QhullError:
-                tri2 = None
-            if tri2 is None:
-                s2 = np.zeros((0, 3, 2), dtype=np.float64)
-            else:
-                s2 = xy_top[tri2.simplices]
-            t0 = s2[:, 0, :]
-            ea = s2[:, 1, :] - t0
-            eb = s2[:, 2, :] - t0
-            M2 = np.stack([ea, eb], axis=1)
-            det2 = M2[:, 0, 0] * M2[:, 1, 1] - M2[:, 0, 1] * M2[:, 1, 0]
-            e2max = np.max(np.linalg.norm(M2, axis=2), axis=1)
-            g2 = (np.abs(det2) > 1e-3 * (nn_scale ** 2)) & (e2max < 2.8 * max(1.0, nn_scale))
-            if np.any(g2):
-                M2g = M2[g2]
-                rhs2 = 0.5 * np.sum(M2g * M2g, axis=2)
-                cxy = t0[g2] + np.linalg.solve(M2g, rhs2[..., None])[..., 0]
-                in2 = tri2.find_simplex(cxy) >= 0
-                for pt2 in cxy[in2]:
-                    for z_off in np.linspace(0.65, float(z_vac_max), 2):
-                        cand_pts.append(np.array([pt2[0], pt2[1], z_mean_top + z_off], dtype=np.float64))
+        if np.any(good):
+            Mg = M[good]
+            p0g = p0[good]
+            rhs = 0.5 * np.sum(Mg * Mg, axis=2)
+            offsets = np.linalg.solve(Mg, rhs[..., None])[..., 0]
+            centers = p0g + offsets
+            inside = (tri.find_simplex(centers) >= 0) & (
+                np.linalg.norm(centers - center_geom[None, :], axis=1) <= 0.96 * r_env
+            )
+            if np.any(inside):
+                cand_pts.extend(centers[inside])
+
+        if include_surface_vacuum and n_real >= 6:
+            z_top = float(np.max(pos[:, 2]))
+            top_mask = pos[:, 2] >= (z_top - 0.85)
+            if int(np.sum(top_mask)) >= 3:
+                xy_top = pos[top_mask, :2]
+                z_mean_top = float(np.mean(pos[top_mask, 2]))
+                try:
+                    tri2 = Delaunay(xy_top)
+                except QhullError:
+                    tri2 = None
+                if tri2 is None:
+                    s2 = np.zeros((0, 3, 2), dtype=np.float64)
+                else:
+                    s2 = xy_top[tri2.simplices]
+                t0 = s2[:, 0, :]
+                ea = s2[:, 1, :] - t0
+                eb = s2[:, 2, :] - t0
+                M2 = np.stack([ea, eb], axis=1)
+                det2 = M2[:, 0, 0] * M2[:, 1, 1] - M2[:, 0, 1] * M2[:, 1, 0]
+                e2max = np.max(np.linalg.norm(M2, axis=2), axis=1)
+                g2 = (np.abs(det2) > 1e-3 * (nn_scale ** 2)) & (e2max < 2.8 * max(1.0, nn_scale))
+                if np.any(g2):
+                    M2g = M2[g2]
+                    rhs2 = 0.5 * np.sum(M2g * M2g, axis=2)
+                    cxy = t0[g2] + np.linalg.solve(M2g, rhs2[..., None])[..., 0]
+                    in2 = tri2.find_simplex(cxy) >= 0
+                    for pt2 in cxy[in2]:
+                        for z_off in np.linspace(0.65, float(z_vac_max), 2):
+                            cand_pts.append(np.array([pt2[0], pt2[1], z_mean_top + z_off], dtype=np.float64))
+    else:
+        # Pure-NumPy fallback when scipy is absent: pairwise midpoints (octahedral voids)
+        # and local 4-atom centroids (tetrahedral voids) within the cluster envelope.
+        dmat = np.linalg.norm(pos[:, None, :] - pos[None, :, :], axis=2)
+        ii, jj = np.where((np.triu(dmat, k=1) > 1.15 * nn_scale) & (np.triu(dmat, k=1) < 2.2 * nn_scale))
+        if ii.size > 0:
+            mids = 0.5 * (pos[ii] + pos[jj])
+            keep = np.linalg.norm(mids - center_geom[None, :], axis=1) <= 0.96 * r_env
+            cand_pts.extend(mids[keep])
+        for i in range(n_real):
+            nbrs = np.argsort(dmat[i])[1 : min(n_real, 7)]
+            if nbrs.size >= 3:
+                for a_i in range(nbrs.size - 2):
+                    for b_i in range(a_i + 1, nbrs.size - 1):
+                        for c_i in range(b_i + 1, nbrs.size):
+                            tet_c = 0.25 * (pos[i] + pos[nbrs[a_i]] + pos[nbrs[b_i]] + pos[nbrs[c_i]])
+                            if float(np.linalg.norm(tet_c - center_geom)) <= 0.96 * r_env:
+                                cand_pts.append(tet_c)
 
     if not cand_pts:
         return np.zeros((0, 3), dtype=np.float64), np.zeros(0, dtype=np.float64)

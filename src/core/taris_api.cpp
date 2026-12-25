@@ -51,7 +51,7 @@ const char* taris_version_string(void) {
 #ifdef TARIS_VERSION_STRING
     return TARIS_VERSION_STRING;
 #else
-    return "0.1.0";
+    return "0.1.7";
 #endif
 }
 
@@ -184,6 +184,18 @@ taris_atom_t* taris_solve_atom_ex(
 
 void taris_free_atom(taris_atom_t* atom) {
     delete atom;
+}
+
+void taris_scf_cache_clear(void) {
+    taris::atomic::clear_scf_cache();
+}
+
+void taris_scf_cache_set_enabled(int enabled) {
+    taris::atomic::set_scf_cache_enabled(enabled != 0);
+}
+
+int taris_scf_cache_is_enabled(void) {
+    return taris::atomic::scf_cache_enabled() ? 1 : 0;
 }
 
 int taris_atom_z(const taris_atom_t* atom) { return atom ? atom->sol.z : -1; }
@@ -357,7 +369,7 @@ taris_mt_t* taris_build_muffintin_v2(
         sites[i].overlap_override = overlap_override ? overlap_override[i] : -1.0;
     }
     if (xc_mode < 0 || xc_mode > 4 ||
-        mt_mode < 0 || mt_mode > 2 ||
+        mt_mode < 0 || mt_mode > 3 ||
         backend < 0 || backend > 2 ||
         precision < 0 || precision > 3) {
         if (out_err) *out_err = 1;
@@ -644,6 +656,26 @@ int taris_tmat_get_entry(
     double* out_t_minus_im,
     double* out_delta_re,
     double* out_delta_im) {
+    return taris_tmat_get_entry_so(
+        tm, energy_idx, proto_idx,
+        out_t_re, out_t_im,
+        out_t_minus_re, out_t_minus_im,
+        out_delta_re, out_delta_im,
+        nullptr, nullptr);
+}
+
+int taris_tmat_get_entry_so(
+    const taris_tmat_t* tm,
+    int energy_idx,
+    int proto_idx,
+    double* out_t_re,
+    double* out_t_im,
+    double* out_t_minus_re,
+    double* out_t_minus_im,
+    double* out_delta_re,
+    double* out_delta_im,
+    double* out_delta_minus_re,
+    double* out_delta_minus_im) {
     if (!tm || energy_idx < 0 || energy_idx >= tm->sol.n_energies ||
         proto_idx < 0 || proto_idx >= tm->sol.n_prototypes) {
         return 1;
@@ -659,6 +691,8 @@ int taris_tmat_get_entry(
         if (out_t_minus_im) out_t_minus_im[l] = ch.t_minus.imag();
         if (out_delta_re) out_delta_re[l] = ch.delta.real();
         if (out_delta_im) out_delta_im[l] = ch.delta.imag();
+        if (out_delta_minus_re) out_delta_minus_re[l] = ch.delta_minus.real();
+        if (out_delta_minus_im) out_delta_minus_im[l] = ch.delta_minus.imag();
     }
     return 0;
 }
@@ -721,6 +755,23 @@ int taris_rad_get_energy(
         out_e2_re[0] = q0.real(); out_e2_im[0] = q0.imag();
         out_e2_re[1] = q1.real(); out_e2_im[1] = q1.imag();
         out_e2_re[2] = q2.real(); out_e2_im[2] = q2.imag();
+    }
+    return 0;
+}
+
+int taris_rad_get_energy_dj0(
+    const taris_rad_t* rad,
+    int energy_idx,
+    double* out_e1_dj0_re,
+    double* out_e1_dj0_im) {
+    if (!rad || energy_idx < 0 || energy_idx >= rad->sol.n_energies) return 1;
+    if ((out_e1_dj0_re == nullptr) != (out_e1_dj0_im == nullptr)) return 2;
+    const auto& em = rad->sol.entries[static_cast<size_t>(energy_idx)];
+    if (out_e1_dj0_re && out_e1_dj0_im) {
+        out_e1_dj0_re[0] = em.e1_minus_dj0.real();
+        out_e1_dj0_im[0] = em.e1_minus_dj0.imag();
+        out_e1_dj0_re[1] = em.e1_plus_dj0.real();
+        out_e1_dj0_im[1] = em.e1_plus_dj0.imag();
     }
     return 0;
 }

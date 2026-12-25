@@ -5,7 +5,7 @@
   <a href="https://github.com/medmo13/Taris/actions/workflows/docs.yml"><img src="https://github.com/medmo13/Taris/actions/workflows/docs.yml/badge.svg" alt="Docs"/></a>
   <a href="https://github.com/medmo13/Taris/releases/tag/v0.1.7"><img src="https://img.shields.io/badge/release-v0.1.7-0ea5e9.svg" alt="Release v0.1.7"/></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-blue.svg" alt="License: GPL v3"/></a>
-  <img src="https://img.shields.io/badge/C%2B%2B-20%20%7C%20C23%20ABI-00599C.svg" alt="C++20"/>
+  <img src="https://img.shields.io/badge/C%2B%2B-20%20%7C%20C11%20ABI-00599C.svg" alt="C++20"/>
   <img src="https://img.shields.io/badge/CUDA-Optional%20GPU-76B900.svg" alt="CUDA Optional"/>
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB.svg" alt="Python 3.10+"/>
 </div>
@@ -29,7 +29,7 @@
 
 It solves the Dirac–Fock–Slater atomic equations ($Z = 1\dots 103$), assembles Mattheiss–Löwdin cluster muffin-tin potentials, evaluates complex energy-dependent optical self-energies and empirical inelastic mean free paths (IMFP), integrates first-order coupled relativistic continuum equations on a unified fourth-order logarithmic mesh, and computes dipole ($E1$) and quadrupole ($E2$) radial transition matrix elements.
 
-Results are returned directly in memory via a lightweight C23 ABI (`libtaris`) and Python/NumPy API, with optional multi-core OpenMP and CUDA GPU acceleration and built-in export adapters for **MsSpec**, **EDAC**, and **MSCD**.
+Results are returned directly in memory via a lightweight C11-compatible C ABI (`libtaris`) and Python/NumPy API, with optional multi-core OpenMP and CUDA GPU acceleration and built-in export adapters for **MsSpec**, **EDAC**, **MSCD**, and **korringa**.
 
 ---
 
@@ -42,10 +42,10 @@ Results are returned directly in memory via a lightweight C23 ABI (`libtaris`) a
 | **Optical Self-Energy & IMFP** | Slater $X\alpha$, Dirac–Hara (real & complex), Hedin–Lundqvist plasmon-pole GW, tunable $V_0$ shift, built-in **TPP-2M** & custom $\lambda(E)$ optical damping |
 | **Relativistic Continuum** | Coupled $2\times 2$ first-order radial Dirac (`SO`), Koelling–Harmon scalar-relativistic (`SR`), and non-relativistic (`NR`) RK4 propagation on $\ln r$, optional `real_phases_only` |
 | **Radial Matrix Elements** | Electric dipole ($E1$: $\ell_0 \to \ell_0 \pm 1$) and quadrupole ($E2$: $\ell_0 \to \ell_0 \pm 2, \ell_0$) integrals across $1s\text{--}4f$ core levels, $S_0^2$ amplitude scaling |
-| **GPU & Mixed Precision** | Optional CUDA backend (`fp64`, `fp32`, `mixed` TF32, `tensor_fp16`) with automatic double-precision promotion for centrifugal channels $\ell > 14$ |
+| **GPU & Mixed Precision** | Optional CUDA backend (`fp64`, `fp32`, `mixed` TF32, `tensor_fp16`) with automatic double-precision promotion for centrifugal channels $\ell \ge 14$ |
 | **ASE Surface, BO & Visualization** | ASE-native slabs, hemispheres, defects, adsorbates (`taris.surface`), Voronoi/Delaunay + Mode A/B GP Bayesian Optimization (`taris.optimize`), `.extxyz`/`.json` cluster I/O, and interactive 3D viewer (`taris.viz`) with HPC enable/disable controls |
 | **Caching, HDF5 & ML** | Typed `TarisConfig` presets, 3-level `TarisCache`, compressed NeXus HDF5 & NOMAD export, and $SO(3)$-invariant Steinhardt $q_4/q_6$ descriptors |
-| **External Solver Adapters** | Direct export to **MsSpec** (`tmatrix.tl`/`fort.35`, `tmatrix.rad`/`fort.55`, `cluster.clu`), **EDAC** (`phases_proto_*`, `rmat_*`), **MSCD** (`711`/`721`), **korringa** (`.npz` bundle `taris.korringa_bundle/v1`), and zero-copy CUDA SoA handoff (`taris_tmatrix_get_device_ptrs`) |
+| **External Solver Adapters** | Direct export to **MsSpec** (`tmatrix.tl`/`fort.35`, `tmatrix.rad`/`fort.55`, `cluster.clu`), **EDAC** (`phases_proto_*`, `rmat_*`), **MSCD** (`711`/`721`), **korringa** (`.npz` bundle `taris.korringa_bundle/v1`), and device-resident CUDA SoA handoff (`taris_tmatrix_get_device_ptrs`) |
 
 ---
 
@@ -53,10 +53,17 @@ Results are returned directly in memory via a lightweight C23 ABI (`libtaris`) a
 
 ### Prerequisites
 - **C++20 compiler** (`g++` or `clang++`), **CMake >= 3.20**, **Ninja** (or `make`)
-- **Python >= 3.10** with `numpy >= 1.24`
-- Optional: **OpenMP** (enabled automatically when found) and **CUDA Toolkit** (auto-detected if present; disable explicitly with `-DTARIS_ENABLE_CUDA=OFF`)
+- **Python >= 3.10** with `numpy >= 1.24` (core package; optional extras `taris[ase]`, `taris[bo]`, `taris[viz]`, `taris[hdf5]`, `taris[tui]`, or `taris[all]`)
+- Optional: **OpenMP** / **OpenBLAS** (enabled automatically when found) and **CUDA Toolkit** (auto-detected if present; disable explicitly with `-DTARIS_ENABLE_CUDA=OFF`)
 
-### Build from Source
+### Install via `pip` (Compiles & Bundles `libtaris`)
+
+```bash
+pip install .                  # core NumPy-only Python API + C++20/CUDA libtaris
+pip install ".[all]"           # include ASE, SciPy BO, Pillow/Matplotlib viz, HDF5, and Textual TUI
+```
+
+### Build C++ Library & Tests Directly with CMake
 
 ```bash
 git clone https://github.com/medmo13/Taris.git
@@ -81,7 +88,7 @@ import numpy as np
 import taris
 
 # Build an fcc copper cluster with a 2p core hole on the central absorber
-cluster = taris.make_fcc_cluster("Cu", lattice_a=3.615, radius_angstrom=4.5, core_hole_label="2p")
+cluster = taris.make_fcc_cluster("Cu", lattice_constant_angstrom=3.615, radius_angstrom=4.5, core_hole_label="2p")
 
 # Configure scalar-relativistic scattering with Hedin-Lundqvist dispersion and TPP-2M IMFP damping
 calc = taris.Calculator(
@@ -97,7 +104,7 @@ res = calc.calculate(cluster, kinetic_energy=[100.0, 400.0, 1200.0], level="2p")
 
 print("Interstitial V0 (Ry):", res.tmatrix.v0_ry)
 print("IMFP (Angstrom):    ", res.tmatrix.imfp_angstrom)
-print("t_l at 400 eV:      ", res.tmatrix.get_t(ie=1, proto_idx=0))
+print("t_l at 400 eV:      ", res.tmatrix.get_t(energy_idx=1, proto_idx=0))
 print("E1 dipole matrix:   ", res.radial.e1)
 ```
 
@@ -123,9 +130,9 @@ Build surface clusters cleanly from ASE slabs, pack Voronoi/Delaunay $Z=0$ empty
 ```python
 import taris
 
-# Build a 5-layer Si(001) surface cluster and add BO-optimized Z=0 empty spheres
-slab = taris.surface.make_surface_slab("Si", facet=(0, 0, 1), layers=6, a=5.431)
-cl = taris.surface.carve_surface_cluster(slab, radius=5.6, shape="hemisphere", absorber="top", core_hole="2p")
+# Build a 6-layer Si(001) surface cluster and add BO-optimized Z=0 empty spheres
+slab = taris.make_surface_slab("Si", facet=(0, 0, 1), layers=6, a=5.431)
+cl = taris.carve_surface_cluster(slab, radius=5.6, shape="hemisphere", absorber="surface", core_hole="2p")
 bo = taris.optimize_empty_spheres(cl, level="2p", max_empty_spheres=12)
 cl_es = bo.best_cluster
 

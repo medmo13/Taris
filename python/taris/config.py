@@ -15,6 +15,7 @@ class MtMode(IntEnum):
     NORMAN = 0
     TOUCHING = 1
     AFOLP = 2
+    OVERLAP = 3
 
 
 def parse_mt_mode(mode: str | int | MtMode) -> MtMode:
@@ -25,10 +26,11 @@ def parse_mt_mode(mode: str | int | MtMode) -> MtMode:
     key = mode.strip().lower().replace("-", "_")
     mapping = {
         "norman": MtMode.NORMAN,
-        "overlap": MtMode.NORMAN,
         "touching": MtMode.TOUCHING,
         "afolp": MtMode.AFOLP,
         "auto_overlap": MtMode.AFOLP,
+        "overlap": MtMode.OVERLAP,
+        "equal_overlap": MtMode.OVERLAP,
     }
     if key in mapping:
         return mapping[key]
@@ -282,5 +284,29 @@ class TarisConfig:
             potential=PotentialConfig(xc=xc),
             optical=OpticalConfig(imfp=imfp),
             continuum=ContinuumConfig(relativistic=relativistic),
+            execution=ExecutionConfig(backend=backend, precision=precision),
+        )
+
+    @classmethod
+    def for_haxpes(
+        cls,
+        level: str = "2p",
+        *,
+        fraction: float = 1.0,
+        relaxed: bool = True,
+        xc: str = "hl",
+        relativistic: str = "so",
+        imfp: str | float | None = "tpp2m",
+        max_tl: int = 48,
+        backend: str = "cpu",
+        precision: str = "fp64",
+    ) -> "TarisConfig":
+        """Hard X-ray Photoelectron Diffraction / Spectroscopy (HAXPES, high-KE E1+E2) preset."""
+        return cls(
+            spectroscopy="PED",
+            core_hole=CoreHole(level=level, fraction=fraction, relaxed=relaxed),
+            potential=PotentialConfig(xc=xc),
+            optical=OpticalConfig(imfp=imfp),
+            continuum=ContinuumConfig(relativistic=relativistic, max_tl=int(max_tl)),
             execution=ExecutionConfig(backend=backend, precision=precision),
         )

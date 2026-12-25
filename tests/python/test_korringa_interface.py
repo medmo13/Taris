@@ -91,10 +91,11 @@ class TestKorringaInterface(unittest.TestCase):
             res = calc.calculate(cl, energies, level="2p")
             tm = res.tmatrix
 
-            # Exact NR identity: Re(k_eff^2) * RY_TO_EV == E_ext + V_{0,snell}(E)
+            # Exact NR identity: Re(k_eff^2) * RY_TO_EV == E_ext + V_{0,snell}(E), with physical positive inner potential on Cu
             lhs = np.real(tm.k_eff ** 2) * taris.RY_TO_EV
             rhs = tm.energies_ev + tm.v0_snell_ev
             np.testing.assert_allclose(lhs, rhs, atol=1e-11, rtol=1e-11)
+            self.assertTrue(np.all(tm.v0_snell_ev > 5.0), f"Expected positive Cu Snell inner potential, got {tm.v0_snell_ev}")
             self.assertAlmostEqual(tm.v_mt0_ev, res.muffintin.v_cons_ry * taris.RY_TO_EV, places=12)
 
             # L3 disk cache round-trip preserves v0_snell_ev, v_mt0_ev, and bulk arrays
@@ -143,8 +144,8 @@ class TestKorringaInterface(unittest.TestCase):
             self.assertEqual(b_edac["t_units"], "dimensionless")
             self.assertEqual(b_kkr["t_convention"], "kkr")
             self.assertEqual(b_kkr["t_units"], "Angstrom")
-            self.assertEqual(b_edac["e1_units"], "Bohr")
-            self.assertEqual(b_edac["e2_units"], "Bohr^2")
+            self.assertEqual(b_edac["e1_units"], "Bohr^(5/2)")
+            self.assertEqual(b_edac["e2_units"], "Bohr^(7/2)")
             self.assertTrue(b_edac["e1_includes_phase_factor"])
             self.assertTrue(b_edac["has_radial"])
             self.assertEqual(b_edac["e1"].shape, (2, 2))

@@ -64,7 +64,12 @@ AtomSolution solve_atomic_scf(
     bool relativistic,
     double alpha_xalpha,
     int* out_err,
-    double core_hole_fraction = 1.0);
+    double core_hole_fraction = 1.0,
+    bool use_cache = true);
+
+void clear_scf_cache();
+void set_scf_cache_enabled(bool enabled);
+bool scf_cache_enabled();
 
 }  // namespace taris::atomic
 

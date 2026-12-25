@@ -49,6 +49,12 @@ struct EnergyChannelResult {
     std::vector<std::complex<double>> q_plus;
     std::vector<std::complex<double>> p_minus;
     std::vector<std::complex<double>> q_minus;
+    /* Exact normalized boundary values at r = R_MT for fractional [r[i_mt], R_MT] quadrature */
+    bool has_mt_endpoint = false;
+    std::complex<double> p_mt_plus{0.0, 0.0};
+    std::complex<double> q_mt_plus{0.0, 0.0};
+    std::complex<double> p_mt_minus{0.0, 0.0};
+    std::complex<double> q_mt_minus{0.0, 0.0};
 };
 
 struct PrototypeEnergyScattering {

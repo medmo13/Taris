@@ -85,7 +85,7 @@ def _load_lib() -> ctypes.CDLL:
     ]
     lib.taris_radial_phase_shifts_nr.restype = ctypes.c_int
 
-    # Atomic SCF bindings (v0.2.0)
+    # Atomic SCF bindings (v0.1.7)
     lib.taris_atomic_z_from_symbol.argtypes = [ctypes.c_char_p]
     lib.taris_atomic_z_from_symbol.restype = ctypes.c_int
 
@@ -155,6 +155,14 @@ def _load_lib() -> ctypes.CDLL:
 
     lib.taris_atom_orbital_q_ptr.argtypes = [c_void_p, ctypes.c_size_t]
     lib.taris_atom_orbital_q_ptr.restype = c_dbl_p
+
+    if hasattr(lib, "taris_scf_cache_clear"):
+        lib.taris_scf_cache_clear.argtypes = []
+        lib.taris_scf_cache_clear.restype = None
+        lib.taris_scf_cache_set_enabled.argtypes = [ctypes.c_int]
+        lib.taris_scf_cache_set_enabled.restype = None
+        lib.taris_scf_cache_is_enabled.argtypes = []
+        lib.taris_scf_cache_is_enabled.restype = ctypes.c_int
 
     # v0.0.3 XC & Muffin-Tin bindings
     pass_char_pp = ctypes.POINTER(ctypes.c_char_p)
@@ -324,6 +332,22 @@ def _load_lib() -> ctypes.CDLL:
     ]
     lib.taris_tmat_get_entry.restype = ctypes.c_int
 
+    if hasattr(lib, "taris_tmat_get_entry_so"):
+        lib.taris_tmat_get_entry_so.argtypes = [
+            c_void_p,
+            ctypes.c_int,
+            ctypes.c_int,
+            c_dbl_p,
+            c_dbl_p,
+            c_dbl_p,
+            c_dbl_p,
+            c_dbl_p,
+            c_dbl_p,
+            c_dbl_p,
+            c_dbl_p,
+        ]
+        lib.taris_tmat_get_entry_so.restype = ctypes.c_int
+
     # v0.0.5 Radial E1 / E2 Integrals bindings
     lib.taris_compute_radial_integrals.argtypes = [
         c_void_p,
@@ -357,6 +381,15 @@ def _load_lib() -> ctypes.CDLL:
         c_dbl_p,
     ]
     lib.taris_rad_get_energy.restype = ctypes.c_int
+
+    if hasattr(lib, "taris_rad_get_energy_dj0"):
+        lib.taris_rad_get_energy_dj0.argtypes = [
+            c_void_p,
+            ctypes.c_int,
+            c_dbl_p,
+            c_dbl_p,
+        ]
+        lib.taris_rad_get_energy_dj0.restype = ctypes.c_int
 
     lib.taris_solve_custom_continuum.argtypes = [
         ctypes.c_size_t,
@@ -600,6 +633,25 @@ def get_lib() -> ctypes.CDLL:
 
 def version() -> str:
     return _LIB.taris_version_string().decode("ascii")
+
+
+def clear_scf_cache() -> None:
+    """Flush the C++ 256-entry isolated-atom Dirac-Slater SCF LRU cache."""
+    if hasattr(_LIB, "taris_scf_cache_clear"):
+        _LIB.taris_scf_cache_clear()
+
+
+def set_scf_cache_enabled(enabled: bool) -> None:
+    """Enable or disable the C++ isolated-atom Dirac-Slater SCF LRU cache."""
+    if hasattr(_LIB, "taris_scf_cache_set_enabled"):
+        _LIB.taris_scf_cache_set_enabled(1 if enabled else 0)
+
+
+def scf_cache_enabled() -> bool:
+    """Return True if the C++ isolated-atom Dirac-Slater SCF LRU cache is active."""
+    if hasattr(_LIB, "taris_scf_cache_is_enabled"):
+        return bool(_LIB.taris_scf_cache_is_enabled())
+    return True
 
 
 def gpu_available() -> bool:

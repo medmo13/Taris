@@ -18,7 +18,7 @@ extern "C" {
 #define TARIS_SPEED_OF_LIGHT_AU (1.0 / TARIS_FINE_STRUCTURE)
 
 /**
- * Return the semantic version string of libtaris (e.g. "0.1.2").
+ * Return the semantic version string of libtaris (e.g. "0.1.7").
  */
 const char* taris_version_string(void);
 
@@ -108,7 +108,7 @@ int taris_radial_phase_shifts_nr(
     double* out_delta);
 
 /* =========================================================================
- * Self-Consistent Atomic Electronic Structure (v0.2.0, Z = 1..103)
+ * Self-Consistent Atomic Electronic Structure (v0.1.7, Z = 1..103)
  * ========================================================================= */
 
 typedef struct taris_atom_s taris_atom_t;
@@ -156,6 +156,15 @@ taris_atom_t* taris_solve_atom_ex(
     int* out_err);
 
 void taris_free_atom(taris_atom_t* atom);
+
+/**
+ * Control the process-wide 256-entry atomic Dirac-Slater SCF LRU cache.
+ * Disabling or clearing this cache ensures cold-SCF benchmark isolation when
+ * Python `Calculator(..., cache=False)` or C/Fortran callers request uncached timings.
+ */
+void taris_scf_cache_clear(void);
+void taris_scf_cache_set_enabled(int enabled);
+int taris_scf_cache_is_enabled(void);
 
 int taris_atom_z(const taris_atom_t* atom);
 int taris_atom_converged(const taris_atom_t* atom);
@@ -327,6 +336,24 @@ int taris_tmat_get_entry(
     double* out_delta_re,
     double* out_delta_im);
 
+/**
+ * Extended single-entry t-matrix getter also returning unwrapped spin-orbit
+ * companion phase shifts `delta_minus` (kappa = +l, j = l - 1/2; 0 at l = 0).
+ * Any output pointer may be NULL.
+ */
+int taris_tmat_get_entry_so(
+    const taris_tmat_t* tm,
+    int energy_idx,
+    int proto_idx,
+    double* out_t_re,
+    double* out_t_im,
+    double* out_t_minus_re,
+    double* out_t_minus_im,
+    double* out_delta_re,
+    double* out_delta_im,
+    double* out_delta_minus_re,
+    double* out_delta_minus_im);
+
 /* =========================================================================
  * Radial E1 / E2 Transition Matrix Elements (v0.0.5)
  * ========================================================================= */
@@ -356,7 +383,8 @@ int taris_rad_n0(const taris_rad_t* rad);
 int taris_rad_l0(const taris_rad_t* rad);
 
 /* Retrieve E1 (length-2: l0-1, l0+1) and E2 (length-3: m2, 0, p2) canonical complex radial integrals
- * at energy `energy_idx`. Either both re/im pointers for a pair must be non-NULL or both NULL.
+ * at energy `energy_idx` (units: Bohr^(5/2) for E1, Bohr^(7/2) for E2 under spherical-Bessel matching).
+ * Either both re/im pointers for a pair must be non-NULL or both NULL.
  */
 int taris_rad_get_energy(
     const taris_rad_t* rad,
@@ -366,6 +394,17 @@ int taris_rad_get_energy(
     double* out_e1_im,
     double* out_e2_re,
     double* out_e2_im);
+
+/**
+ * Retrieve relativistic Delta j = 0 electric-dipole radial integrals (length-2):
+ *   index 0: j_c = l0 - 1/2 (kappa_c = +l0) -> j' = (l0 - 1) + 1/2 (kappa' = -l0), non-zero for l0 >= 2
+ *   index 1: j_c = l0 + 1/2 (kappa_c = -(l0+1)) -> j' = (l0 + 1) - 1/2 (kappa' = +(l0+1)), non-zero for l0 >= 0
+ */
+int taris_rad_get_energy_dj0(
+    const taris_rad_t* rad,
+    int energy_idx,
+    double* out_e1_dj0_re,
+    double* out_e1_dj0_im);
 
 /**
  * Solve Taris's production NR / SR / SO continuum radial equations on an arbitrary
@@ -420,6 +459,12 @@ enum taris_precision_e {
     TARIS_PREC_TENSOR_FP16 = 3
 };
 
+/**
+ * Runtime backend and optical-theorem/Siegel-passivity telemetry.
+ * `max_unitarity_err` equals:
+ *   - Real potential:      max_{l,kappa} | Im(t) - |t|^2 | = (1/4) max | |S|^2 - 1 |
+ *   - Absorbing potential: max_{l,kappa} max(0, |t|^2 - Im(t)) = (1/4) max(0, |S|^2 - 1)
+ */
 typedef struct taris_telemetry_s {
     int backend_used;
     int precision_used;
@@ -502,7 +547,8 @@ taris_tmat_t* taris_compute_tmatrix_imfp(
 enum taris_mt_mode_e {
     TARIS_MT_NORMAN = 0,
     TARIS_MT_TOUCHING = 1,
-    TARIS_MT_AFOLP = 2
+    TARIS_MT_AFOLP = 2,
+    TARIS_MT_OVERLAP = 3
 };
 
 taris_mt_t* taris_build_muffintin_v2(

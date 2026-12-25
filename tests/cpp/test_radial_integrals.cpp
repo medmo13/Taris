@@ -83,12 +83,19 @@ int test_selection_rules_all_shells() {
             return 1;
         }
 
-        /* Check SO branch l0=1 -> l'=0 gives zero E1_minus_so because kappa=+0 doesn't exist */
+        /* Check SO branch l0=1 -> l'=0 (2p_{1/2} -> eps s_{1/2}, kappa_c=+1 -> kappa'=-1, Delta j=0) is allowed and non-zero! */
         if (c.l0 == 1) {
             double se1r[2]{}, se1i[2]{}, se2r[3]{}, se2i[3]{};
             taris_rad_get_energy(rad, 0, 1, se1r, se1i, se2r, se2i);
-            if (std::hypot(se1r[0], se1i[0]) != 0.0) {
-                std::fprintf(stderr, "FAIL: 2p -> s SO minus branch must vanish\n");
+            if (!(std::hypot(se1r[0], se1i[0]) > 1e-7)) {
+                std::fprintf(stderr, "FAIL: 2p_{1/2} -> s_{1/2} SO minus branch must be non-zero, got %g\n",
+                             std::hypot(se1r[0], se1i[0]));
+                return 1;
+            }
+            double dj0_re[2]{}, dj0_im[2]{};
+            if (taris_rad_get_energy_dj0(rad, 0, dj0_re, dj0_im) != 0 ||
+                !(std::hypot(dj0_re[1], dj0_im[1]) > 1e-7)) {
+                std::fprintf(stderr, "FAIL: 2p_{3/2} -> d_{3/2} Delta j=0 branch must be non-zero\n");
                 return 1;
             }
         }

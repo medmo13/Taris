@@ -29,15 +29,22 @@ struct EnergyRadialMatrix {
     double e_kin_ry = 0.0;
     std::complex<double> k_eff{0.0, 0.0};
 
-    /* Canonical E1 dipole integrals int_0^{R_MT} (P_c P_f + Q_c Q_f) r dr [Bohr] */
+    /* Canonical E1 dipole integrals int_0^{R_MT} (P_c P_f + Q_c Q_f) r dr [Bohr^(5/2)] */
     std::complex<double> e1_minus{0.0, 0.0}; /* l0 -> l0 - 1 (0 if l0 == 0) */
     std::complex<double> e1_plus{0.0, 0.0};  /* l0 -> l0 + 1 */
 
-    /* Spin-orbit companion branch (j0 = l0 - 1/2 -> j' = l' - 1/2 when applicable) */
+    /* Spin-orbit companion branch (j0 = l0 - 1/2 -> j' = l' - 1/2, or s_{1/2} at l' = 0) */
     std::complex<double> e1_minus_so{0.0, 0.0};
     std::complex<double> e1_plus_so{0.0, 0.0};
 
-    /* Canonical E2 quadrupole integrals int_0^{R_MT} (P_c P_f + Q_c Q_f) r^2 dr [Bohr^2] */
+    /* Relativistic Delta j = 0 E1 dipole transitions in SO mode:
+     *   e1_minus_dj0 : j_c = l0 - 1/2 (kappa_c = +l0)     -> j' = (l0 - 1) + 1/2 (kappa' = -l0), l0 >= 2
+     *   e1_plus_dj0  : j_c = l0 + 1/2 (kappa_c = -(l0+1)) -> j' = (l0 + 1) - 1/2 (kappa' = +(l0+1)), l0 >= 0
+     */
+    std::complex<double> e1_minus_dj0{0.0, 0.0};
+    std::complex<double> e1_plus_dj0{0.0, 0.0};
+
+    /* Canonical E2 quadrupole integrals int_0^{R_MT} (P_c P_f + Q_c Q_f) r^2 dr [Bohr^(7/2)] */
     std::complex<double> e2_m2{0.0, 0.0}; /* l0 -> l0 - 2 (0 if l0 < 2) */
     std::complex<double> e2_0{0.0, 0.0};  /* l0 -> l0 */
     std::complex<double> e2_p2{0.0, 0.0}; /* l0 -> l0 + 2 */
@@ -49,6 +56,8 @@ struct EnergyRadialMatrix {
     /* Corresponding continuum phase shifts / t-matrices for fast normalization adapters */
     std::complex<double> t_e1_minus{0.0, 0.0};
     std::complex<double> t_e1_plus{0.0, 0.0};
+    std::complex<double> t_e1_minus_dj0{0.0, 0.0};
+    std::complex<double> t_e1_plus_dj0{0.0, 0.0};
     std::complex<double> t_e2_m2{0.0, 0.0};
     std::complex<double> t_e2_0{0.0, 0.0};
     std::complex<double> t_e2_p2{0.0, 0.0};

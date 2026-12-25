@@ -22,12 +22,50 @@ import webbrowser
 from typing import Any, Iterator, Sequence
 
 import numpy as np
-from PIL import Image, ImageDraw
-from scipy.spatial import ConvexHull
 
 from .constants import BOHR_TO_ANGSTROM, RY_TO_EV
 
 _VIZ_OVERRIDE: bool | None = None
+
+# Cordero et al. (2008) covalent radii in Angstroms for Z = 0..103 (zero ASE dependency)
+_COVALENT_RADII_ANG = (
+    0.00,
+    0.31, 0.28, 1.28, 0.96, 0.84, 0.76, 0.71, 0.66, 0.57, 0.58,
+    1.66, 1.41, 1.21, 1.11, 1.07, 1.05, 1.02, 1.06, 2.03, 1.76,
+    1.70, 1.60, 1.53, 1.39, 1.39, 1.32, 1.26, 1.24, 1.32, 1.22,
+    1.22, 1.20, 1.19, 1.20, 1.20, 1.16, 2.20, 1.95, 1.90, 1.75,
+    1.64, 1.54, 1.47, 1.46, 1.42, 1.39, 1.45, 1.44, 1.42, 1.39,
+    1.39, 1.38, 1.39, 1.40, 2.44, 2.15, 2.07, 2.04, 2.03, 2.01,
+    1.99, 1.98, 1.98, 1.96, 1.94, 1.92, 1.92, 1.89, 1.90, 1.87,
+    1.87, 1.75, 1.70, 1.62, 1.51, 1.44, 1.41, 1.36, 1.36, 1.32,
+    1.45, 1.46, 1.48, 1.40, 1.50, 1.50, 2.60, 2.21, 2.15, 2.06,
+    2.00, 1.96, 1.90, 1.87, 1.80, 1.69, 1.68, 1.68, 1.65, 1.67,
+    1.73, 1.76, 1.61,
+)
+
+
+def _get_pyplot(*, show: bool = False):
+    """Import matplotlib.pyplot safely, forcing headless Agg when interactive display is not requested."""
+    if not show and "matplotlib.pyplot" not in sys.modules:
+        import matplotlib
+
+        try:
+            matplotlib.use("Agg", force=False)
+        except Exception:
+            pass
+    import matplotlib.pyplot as plt
+
+    return plt
+
+
+def _downsample_2x_rgb(img_arr: np.ndarray, size: int) -> np.ndarray:
+    """Pure-NumPy 2x box/bilinear downsampler fallback when Pillow is not installed."""
+    rgb_u8 = (np.clip(img_arr, 0.0, 1.0) * 255.0).round().astype(np.uint8)
+    h, w = rgb_u8.shape[:2]
+    if h == 2 * size and w == 2 * size:
+        blk = img_arr.reshape(size, 2, size, 2, 3).mean(axis=(1, 3))
+        return (np.clip(blk, 0.0, 1.0) * 255.0).round().astype(np.uint8)
+    return rgb_u8
 
 # Desaturated studio/VESTA-calibrated element palette (normalized sRGB hex)
 _VESTA_COLORS: dict[str, str] = {
@@ -229,15 +267,32 @@ def _compute_bonds(
 
     pairs: list[tuple[int, int]] = []
     if cutoff is None and z_nums is not None:
-        from ase.data import covalent_radii
-
         zr = np.asarray(z_nums[real], dtype=np.int32)
-        rcov = np.array([covalent_radii[min(max(int(z), 1), len(covalent_radii) - 1)] for z in zr], dtype=np.float64)
-        cut_mat = 1.18 * (rcov[:, None] + rcov[None, :])
+        rcov = np.array(
+            [_COVALENT_RADII_ANG[min(max(int(z), 1), len(_COVALENT_RADII_ANG) - 1)] for z in zr],
+            dtype=np.float64,
+        )
+        # 1.24 covalent-sum tolerance captures both bulk crystal shells and hollow-site surface chemisorption
+        cut_mat = 1.24 * (rcov[:, None] + rcov[None, :])
+        deg = np.zeros(real.size, dtype=np.int32)
         for a in range(real.size):
             for b in range(a + 1, real.size):
                 if dmat[a, b] <= cut_mat[a, b]:
                     pairs.append((int(real[a]), int(real[b])))
+                    deg[a] += 1
+                    deg[b] += 1
+        # Prevent hollow-site chemisorbed adsorbates (e.g. O/Cu(111) at d ~ 2.4-2.6 A) from floating unbonded
+        if real.size >= 2:
+            for a in range(real.size):
+                if deg[a] == 0:
+                    d_min_a = float(np.min(dmat[a]))
+                    b_best = int(np.argmin(dmat[a]))
+                    if d_min_a <= 1.38 * (rcov[a] + rcov[b_best]):
+                        shell_b = np.where(dmat[a] <= d_min_a * 1.06)[0]
+                        for b in shell_b:
+                            ia, ib = int(real[min(a, int(b))]), int(real[max(a, int(b))])
+                            if (ia, ib) not in pairs:
+                                pairs.append((ia, ib))
         return pairs
 
     nn_min = float(np.min(dmat))
@@ -372,6 +427,8 @@ def _absorber_nn_polyhedron_faces(cl) -> list[tuple[int, int, int]]:
     if svals.size < 3 or svals[2] < 0.12:
         return []
     try:
+        from scipy.spatial import ConvexHull
+
         hull = ConvexHull(pts)
         return [(int(shell[a]), int(shell[b]), int(shell[c])) for a, b, c in hull.simplices]
     except Exception:
@@ -391,14 +448,16 @@ def _get_pil_font(px_size: int):
 
 
 def _draw_triad_and_scalebar(
-    img: Image.Image,
+    img: Any,
     R_cam: np.ndarray,
     px_per_ang: float,
     *,
     draw_triad: bool = True,
     draw_scalebar: bool = True,
-) -> Image.Image:
+):
     """Draw a clean VESTA-style XYZ orientation triad and crisp physical scale bar."""
+    from PIL import ImageDraw
+
     draw = ImageDraw.Draw(img, "RGBA")
     w, h = img.size
     font = _get_pil_font(max(12, w // 42))
@@ -832,17 +891,22 @@ def render_cluster_image(
             bg_p = sub[vis_front]
             sub[vis_front] = (1.0 - alpha_g[:, None]) * bg_p + alpha_g[:, None] * glass_rgb
 
-    pil_hi = Image.fromarray((np.clip(img_arr, 0.0, 1.0) * 255.0).round().astype(np.uint8), mode="RGB")
-    if ss > 1:
-        pil_out = pil_hi.resize((int(size), int(size)), resample=Image.Resampling.LANCZOS)
-    else:
-        pil_out = pil_hi
+    try:
+        from PIL import Image
 
-    if draw_triad or draw_scalebar:
-        _draw_triad_and_scalebar(
-            pil_out, R_cam, px_per_ang / ss, draw_triad=draw_triad, draw_scalebar=draw_scalebar
-        )
-    return np.asarray(pil_out, dtype=np.uint8)
+        pil_hi = Image.fromarray((np.clip(img_arr, 0.0, 1.0) * 255.0).round().astype(np.uint8), mode="RGB")
+        if ss > 1:
+            pil_out = pil_hi.resize((int(size), int(size)), resample=Image.Resampling.LANCZOS)
+        else:
+            pil_out = pil_hi
+
+        if draw_triad or draw_scalebar:
+            _draw_triad_and_scalebar(
+                pil_out, R_cam, px_per_ang / ss, draw_triad=draw_triad, draw_scalebar=draw_scalebar
+            )
+        return np.asarray(pil_out, dtype=np.uint8)
+    except ImportError:
+        return _downsample_2x_rgb(img_arr, int(size))
 
 
 def _draw_legend_row(
@@ -954,7 +1018,7 @@ def plot_cluster(
     environments; interactive window display triggers only when ``show=True`` and visualization
     is enabled with an active display server.
     """
-    import matplotlib.pyplot as plt
+    plt = _get_pyplot(show=show)
 
     cl = _coerce_cluster(cluster)
     view_list = [str(v).strip().lower() for v in views]
@@ -1502,6 +1566,8 @@ def view_cluster(
             highlight_absorber=highlight_absorber,
             muffintin=muffintin,
         )
+        from PIL import Image
+
         Image.fromarray(rgb_hi).save("taris_cluster_render.png")
 
     btn.on_clicked(_on_save)
@@ -1519,7 +1585,7 @@ def plot_potentials(
     enabled: bool | None = None,
 ):
     """Plot Re[V_MT(r)] and |Im[V_MT(r)]| across all symmetry prototypes (including Z=0 ES)."""
-    import matplotlib.pyplot as plt
+    plt = _get_pyplot(show=show)
 
     mt = result_or_mt.muffintin if hasattr(result_or_mt, "muffintin") else result_or_mt
     tm = getattr(result_or_mt, "tmatrix", None)
@@ -1587,7 +1653,7 @@ def plot_tmatrix(
     enabled: bool | None = None,
 ):
     """Plot |t_l| partial-wave scattering magnitudes and IMFP / phase-shift dispersion."""
-    import matplotlib.pyplot as plt
+    plt = _get_pyplot(show=show)
 
     tm = result_or_tm.tmatrix if hasattr(result_or_tm, "tmatrix") else result_or_tm
     energies = np.asarray(tm.energies_ev, dtype=np.float64)
@@ -1664,7 +1730,7 @@ def plot_bo_result(
     enabled: bool | None = None,
 ):
     """Plot empty-sphere Bayesian Optimization convergence alongside a ray-traced 3D cluster render."""
-    import matplotlib.pyplot as plt
+    plt = _get_pyplot(show=show)
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.2, 4.4), constrained_layout=True)
     losses = np.array([float(h["loss"]) for h in bo_result.history], dtype=np.float64)

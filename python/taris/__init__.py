@@ -9,7 +9,14 @@ from .constants import (
     RY_TO_EV,
     SPEED_OF_LIGHT_AU,
 )
-from ._lib import gpu_available, gpu_device_info, version
+from ._lib import (
+    clear_scf_cache,
+    gpu_available,
+    gpu_device_info,
+    scf_cache_enabled,
+    set_scf_cache_enabled,
+    version,
+)
 from .oracles import (
     coulomb_phase_shifts,
     phase_to_tmatrix,
@@ -67,6 +74,7 @@ from .config import (
 from .cache import TarisCache
 from .descriptors import extract_descriptors
 from .optimize import EmptySphereOptResult, evaluate_muffin_tin_loss, optimize_empty_spheres
+from .surface import carve_surface_cluster, make_surface_slab
 from .calculator import Calculator, TarisResult
 from . import io, optimize, surface, viz
 
@@ -77,6 +85,9 @@ __all__ = [
     "version",
     "gpu_available",
     "gpu_device_info",
+    "clear_scf_cache",
+    "set_scf_cache_enabled",
+    "scf_cache_enabled",
     "BackendMode",
     "PrecisionMode",
     "RY_TO_EV",
@@ -132,6 +143,8 @@ __all__ = [
     "EmptySphereOptResult",
     "evaluate_muffin_tin_loss",
     "optimize_empty_spheres",
+    "carve_surface_cluster",
+    "make_surface_slab",
     "Calculator",
     "TarisResult",
     "surface",
