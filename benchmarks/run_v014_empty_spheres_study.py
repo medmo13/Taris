@@ -250,10 +250,10 @@ def study_open_semiconductor(
 ) -> dict[str, Any]:
     """Full MsSpec + EDAC + Taris Mode A BO comparison on oriented (001) flat-top hemispheres."""
     b = bulk(element, crystalstructure, a=a_ang, cubic=True)
-    slab = taris.surface.make_surface_slab(b, facet=(0, 0, 1), layers=6, vacuum=12.0)
+    slab = taris.surface.make_surface_slab(b, facet=(0, 0, 1), layers=8, vacuum=12.0)
     cl_base = taris.surface.carve_surface_cluster(
         slab,
-        radius=5.8 if element == "Si" else 6.0,
+        radius=7.5,
         shape="hemisphere",
         absorber="subsurface",
         absorber_symbol=abs_sym,
