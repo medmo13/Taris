@@ -246,10 +246,13 @@ class TestTarisTextualPilot(unittest.TestCase):
                     app._push_mod_op(ModOp("vacancy", {"target": "nearest_neighbor", "shell": 1}))
                     await pilot.pause(0.2)
                     self.assertEqual(len(app.mod_ops), n_ops_before + 1)
-                    app.query_one("#btn-undo-op").scroll_visible()
-                    await pilot.pause(0.1)
-                    await pilot.click("#btn-undo-op")
+                    app.query_one("#btn-undo-op").scroll_visible(animate=False)
                     await pilot.pause(0.2)
+                    await pilot.click("#btn-undo-op")
+                    for _ in range(40):
+                        if len(app.mod_ops) == n_ops_before:
+                            break
+                        await pilot.pause(0.1)
                     self.assertEqual(len(app.mod_ops), n_ops_before)
 
                     # Run Taris calculation
