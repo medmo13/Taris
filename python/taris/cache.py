@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from collections import OrderedDict
 import hashlib
 import json
 import pathlib
+from collections import OrderedDict
 from typing import Any
 
 import numpy as np
@@ -65,11 +65,19 @@ class TarisCache:
             "pos": np.round(np.asarray(cluster.positions_angstrom, dtype=np.float64), 8).tolist(),
             "abs": int(cluster.absorber_index),
             "ion": None if cluster.ionicity is None else np.round(cluster.ionicity, 6).tolist(),
-            "rel": None if cluster.charge_relaxation is None else np.asarray(cluster.charge_relaxation, dtype=int).tolist(),
+            "rel": None
+            if cluster.charge_relaxation is None
+            else np.asarray(cluster.charge_relaxation, dtype=int).tolist(),
             "holes": cluster.core_hole_labels,
-            "frac": None if getattr(cluster, "core_hole_fraction", None) is None else np.round(cluster.core_hole_fraction, 6).tolist(),
-            "rmt": None if cluster.r_mt_angstrom is None else np.round(cluster.r_mt_angstrom, 6).tolist(),
-            "ov": None if getattr(cluster, "overlap_override", None) is None else np.round(cluster.overlap_override, 6).tolist(),
+            "frac": None
+            if getattr(cluster, "core_hole_fraction", None) is None
+            else np.round(cluster.core_hole_fraction, 6).tolist(),
+            "rmt": None
+            if cluster.r_mt_angstrom is None
+            else np.round(cluster.r_mt_angstrom, 6).tolist(),
+            "ov": None
+            if getattr(cluster, "overlap_override", None) is None
+            else np.round(cluster.overlap_override, 6).tolist(),
             "pot": pot_params,
         }
         return _canonical_hash(payload)
@@ -152,7 +160,7 @@ class TarisCache:
             return
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_name(p.name + ".tmp.npz")
-        np.savez_compressed(tmp, **arrays)
+        np.savez_compressed(tmp, **arrays)  # pyright: ignore[reportArgumentType]
         tmp.replace(p)
         self._enforce_disk_budget(p.parent)
 

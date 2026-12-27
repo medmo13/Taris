@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 import math
+
 import numpy as np
 
 from ._lib import get_lib
@@ -11,7 +12,9 @@ from ._lib import get_lib
 _C_DBL_P = ctypes.POINTER(ctypes.c_double)
 
 
-def spherical_bessel_jy(x: float, lmax: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+def spherical_bessel_jy(
+    x: float, lmax: int
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Return (j, y, dj/dx, dy/dx) arrays of length lmax + 1."""
     nl = int(lmax) + 1
     j = np.empty(nl, dtype=np.float64)
@@ -83,15 +86,15 @@ def phase_to_tmatrix(delta: np.ndarray | list[float]) -> np.ndarray:
     """Convert real or complex phase shifts delta (radians) to dimensionless t = exp(i*delta)*sin(delta)."""
     d_arr = np.asarray(delta)
     shape = d_arr.shape
-    d_flat_re = np.ascontiguousarray(d_arr.real, dtype=np.float64).ravel()
+    d_flat_re = np.ascontiguousarray(np.real(d_arr), dtype=np.float64).ravel()
     has_im = np.iscomplexobj(d_arr)
-    d_flat_im = np.ascontiguousarray(d_arr.imag, dtype=np.float64).ravel() if has_im else None
+    d_flat_im = np.ascontiguousarray(np.imag(d_arr), dtype=np.float64).ravel() if has_im else None
     t_re = np.empty_like(d_flat_re)
     t_im = np.empty_like(d_flat_re)
     get_lib().taris_phase_to_tmatrix(
         d_flat_re.size,
         d_flat_re.ctypes.data_as(_C_DBL_P),
-        d_flat_im.ctypes.data_as(_C_DBL_P) if d_flat_im is not None else ctypes.cast(None, _C_DBL_P),
+        d_flat_im.ctypes.data_as(_C_DBL_P) if d_flat_im is not None else ctypes.cast(0, _C_DBL_P),
         t_re.ctypes.data_as(_C_DBL_P),
         t_im.ctypes.data_as(_C_DBL_P),
     )
@@ -163,9 +166,7 @@ def solve_custom_continuum(
     if r_arr.ndim != 1 or vre_arr.shape != r_arr.shape:
         raise ValueError("r_bohr and v_re_ry must have identical 1D shapes")
     vim_arr = (
-        np.ascontiguousarray(v_im_mag_ry, dtype=np.float64)
-        if v_im_mag_ry is not None
-        else None
+        np.ascontiguousarray(v_im_mag_ry, dtype=np.float64) if v_im_mag_ry is not None else None
     )
     if vim_arr is not None and vim_arr.shape != r_arr.shape:
         raise ValueError("v_im_mag_ry must match r_bohr shape")
@@ -188,7 +189,7 @@ def solve_custom_continuum(
     d_re, d_im = np.empty(nl, dtype=np.float64), np.empty(nl, dtype=np.float64)
     dm_re, dm_im = np.empty(nl, dtype=np.float64), np.empty(nl, dtype=np.float64)
 
-    null_p = ctypes.cast(None, _C_DBL_P)
+    null_p = ctypes.cast(0, _C_DBL_P)
     rc = get_lib().taris_solve_custom_continuum(
         r_arr.size,
         r_arr.ctypes.data_as(_C_DBL_P),

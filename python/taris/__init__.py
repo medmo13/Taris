@@ -1,5 +1,34 @@
 """Taris: Clean-sheet C++20/Python scattering T-matrix, radial integral, and self-energy engine."""
 
+from . import io, optimize, surface, viz
+from ._lib import (
+    clear_scf_cache,
+    gpu_available,
+    gpu_device_info,
+    scf_cache_enabled,
+    set_scf_cache_enabled,
+    version,
+)
+from .atomic import (
+    AtomResult,
+    OrbitalResult,
+    atomic_symbol_from_z,
+    atomic_z_from_symbol,
+    solve_atom,
+)
+from .cache import TarisCache
+from .calculator import Calculator, TarisResult
+from .config import (
+    CacheConfig,
+    ContinuumConfig,
+    CoreHole,
+    ExecutionConfig,
+    MtMode,
+    OpticalConfig,
+    PotentialConfig,
+    TarisConfig,
+    parse_mt_mode,
+)
 from .constants import (
     ANGSTROM_TO_BOHR,
     BOHR_TO_ANGSTROM,
@@ -9,30 +38,35 @@ from .constants import (
     RY_TO_EV,
     SPEED_OF_LIGHT_AU,
 )
-from ._lib import (
-    clear_scf_cache,
-    gpu_available,
-    gpu_device_info,
-    scf_cache_enabled,
-    set_scf_cache_enabled,
-    version,
+from .continuum import (
+    LmaxMode,
+    PrototypeTMatrix,
+    RelativisticMode,
+    TMatrixResult,
+    complex_spherical_bessel_jy,
+    compute_tmatrix,
 )
-from .oracles import (
-    coulomb_phase_shifts,
-    phase_to_tmatrix,
-    radial_phase_shifts_nr,
-    solve_custom_continuum,
-    spherical_bessel_jy,
-    square_well_phase_shifts,
-    unitarity_residual,
-    unwrap_phases,
+from .descriptors import extract_descriptors
+from .elf import (
+    OPTICAL_ELF_PRESETS,
+    OpticalElfData,
+    get_optical_elf,
+    get_optical_poles,
+    load_elf_file,
+    load_poles_from_elf_file,
 )
-from .atomic import (
-    AtomResult,
-    OrbitalResult,
-    atomic_symbol_from_z,
-    atomic_z_from_symbol,
-    solve_atom,
+from .imfp import TPP2M_MATERIALS, tpp2m_imfp_angstrom
+from .mpse import (
+    DispersionMode,
+    ElfFitMethod,
+    MpseConfig,
+    MpseEvalMode,
+    MpseScalingMode,
+    OffShellSelfEnergyResult,
+    PolesDiagnostics,
+    PoleSet,
+    SelfEnergyResult,
+    query_muffintin_self_energy,
 )
 from .muffintin import (
     BackendMode,
@@ -46,58 +80,24 @@ from .muffintin import (
     lowdin_average,
     make_fcc_cluster,
 )
-from .continuum import (
-    LmaxMode,
-    PrototypeTMatrix,
-    RelativisticMode,
-    TMatrixResult,
-    complex_spherical_bessel_jy,
-    compute_tmatrix,
+from .optimize import EmptySphereOptResult, evaluate_muffin_tin_loss, optimize_empty_spheres
+from .oracles import (
+    coulomb_phase_shifts,
+    phase_to_tmatrix,
+    radial_phase_shifts_nr,
+    solve_custom_continuum,
+    spherical_bessel_jy,
+    square_well_phase_shifts,
+    unitarity_residual,
+    unwrap_phases,
 )
 from .radial import (
     RadialIntegralsResult,
     SpectroscopyType,
     compute_radial_integrals,
 )
-from .imfp import TPP2M_MATERIALS, tpp2m_imfp_angstrom
-from .elf import (
-    OPTICAL_ELF_PRESETS,
-    OpticalElfData,
-    get_optical_elf,
-    get_optical_poles,
-    load_elf_file,
-    load_poles_from_elf_file,
-)
-from .mpse import (
-    DispersionMode,
-    ElfFitMethod,
-    MpseConfig,
-    MpseEvalMode,
-    MpseScalingMode,
-    OffShellSelfEnergyResult,
-    PolesDiagnostics,
-    PoleSet,
-    SelfEnergyResult,
-    query_muffintin_self_energy,
-)
-from .config import (
-    CacheConfig,
-    ContinuumConfig,
-    CoreHole,
-    ExecutionConfig,
-    MtMode,
-    OpticalConfig,
-    PotentialConfig,
-    TarisConfig,
-    parse_mt_mode,
-)
-from .cache import TarisCache
-from .descriptors import extract_descriptors
-from .optimize import EmptySphereOptResult, evaluate_muffin_tin_loss, optimize_empty_spheres
 from .surface import carve_surface_cluster, make_surface_slab
-from .calculator import Calculator, TarisResult
 from .viz import plot_elf, plot_self_energy
-from . import io, optimize, surface, viz
 
 __version__ = "0.2.0"
 

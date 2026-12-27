@@ -11,7 +11,7 @@ Provides:
 
 from __future__ import annotations
 
-from typing import Sequence
+from collections.abc import Sequence
 
 import numpy as np
 from rich.text import Text
@@ -56,7 +56,9 @@ def rgb_to_halfblock(rgb: np.ndarray, cols: int = 58, rows: int = 24) -> Text:
         from PIL import Image
 
         img = Image.fromarray(arr, mode="RGB")
-        resized = np.asarray(img.resize((int(cols), int(rows * 2)), Image.Resampling.LANCZOS), dtype=np.uint8)
+        resized = np.asarray(
+            img.resize((int(cols), int(rows * 2)), Image.Resampling.LANCZOS), dtype=np.uint8
+        )
     except ImportError:
         resized = _resize_rgb_numpy(arr, int(rows * 2), int(cols))
 
@@ -101,7 +103,9 @@ def _fmt_tick(val: float) -> str:
     return f"{val:.2f}"
 
 
-def _draw_line(mask: np.ndarray, owner: np.ndarray, x0: int, y0: int, x1: int, y1: int, sid: int) -> None:
+def _draw_line(
+    mask: np.ndarray, owner: np.ndarray, x0: int, y0: int, x1: int, y1: int, sid: int
+) -> None:
     """Integer Bresenham rasterizer into a (py, px) Braille sub-pixel canvas."""
     ph, pw = mask.shape
     dx = abs(x1 - x0)
@@ -201,7 +205,9 @@ def braille_plot(
             owner[pys[0], pxs[0]] = sid
         else:
             for i in range(len(pxs) - 1):
-                _draw_line(mask, owner, int(pxs[i]), int(pys[i]), int(pxs[i + 1]), int(pys[i + 1]), sid)
+                _draw_line(
+                    mask, owner, int(pxs[i]), int(pys[i]), int(pxs[i + 1]), int(pys[i + 1]), sid
+                )
 
     tick_w = 8
     y_mid = 0.5 * (y_min + y_max)

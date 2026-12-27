@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import ctypes
 from dataclasses import dataclass
+from typing import Any
+
 import numpy as np
 
 from ._lib import get_lib
@@ -77,8 +79,17 @@ def solve_atom(
     frac = float(core_hole_fraction)
 
     if cache is not None and hasattr(cache, "get_atom"):
-        ckey = (z, core_hole, round(frac, 6), bool(charge_relaxation), round(float(ionicity), 6), bool(relativistic), round(float(alpha_xalpha), 8))
-        cached = cache.get_atom(ckey)
+        cache_any: Any = cache
+        ckey = (
+            z,
+            core_hole,
+            round(frac, 6),
+            bool(charge_relaxation),
+            round(float(ionicity), 6),
+            bool(relativistic),
+            round(float(alpha_xalpha), 8),
+        )
+        cached = cache_any.get_atom(ckey)
         if cached is not None:
             return cached
 
@@ -95,14 +106,18 @@ def solve_atom(
         ctypes.byref(err),
     )
     if not handle or err.value != 0:
-        raise RuntimeError(f"taris_solve_atom_ex failed for Z={z} ({sym}) with error code {err.value}")
+        raise RuntimeError(
+            f"taris_solve_atom_ex failed for Z={z} ({sym}) with error code {err.value}"
+        )
 
     try:
         nr = int(lib.taris_atom_nr(handle))
         r = np.ctypeslib.as_array(lib.taris_atom_r_ptr(handle), shape=(nr,)).copy()
         rho_rad = np.ctypeslib.as_array(lib.taris_atom_rho_rad_ptr(handle), shape=(nr,)).copy()
         v_coul_ry = np.ctypeslib.as_array(lib.taris_atom_v_coul_ry_ptr(handle), shape=(nr,)).copy()
-        v_total_ry = np.ctypeslib.as_array(lib.taris_atom_v_total_ry_ptr(handle), shape=(nr,)).copy()
+        v_total_ry = np.ctypeslib.as_array(
+            lib.taris_atom_v_total_ry_ptr(handle), shape=(nr,)
+        ).copy()
 
         norb = int(lib.taris_atom_n_orbitals(handle))
         orbitals: list[OrbitalResult] = []
@@ -153,7 +168,8 @@ def solve_atom(
             orbitals=orbitals,
         )
         if cache is not None and hasattr(cache, "put_atom"):
-            cache.put_atom(ckey, res)
+            cache_any_put: Any = cache
+            cache_any_put.put_atom(ckey, res)
         return res
     finally:
         lib.taris_free_atom(handle)

@@ -2,17 +2,18 @@
 
 from __future__ import annotations
 
-from collections import Counter
-from datetime import datetime, timezone
 import json
 import os
 import pathlib
 import time
-from typing import Any, Iterable, Mapping
 import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+from collections import Counter
+from collections.abc import Iterable, Mapping
+from datetime import datetime, timezone
+from typing import Any
 
 import numpy as np
 
@@ -575,7 +576,7 @@ def _write_extxyz_fallback(cluster, path: pathlib.Path) -> pathlib.Path:
     """Write lossless Extended XYZ even if optional `ase` is not installed."""
     lines = [str(int(cluster.n_atoms))]
     lines.append(
-        f'absorber_index={int(cluster.absorber_index)} Properties=species:S:1:pos:R:3:Z:I:1'
+        f"absorber_index={int(cluster.absorber_index)} Properties=species:S:1:pos:R:3:Z:I:1"
     )
     pos = np.asarray(cluster.positions_angstrom, dtype=np.float64)
     zs = np.asarray(cluster.atomic_numbers, dtype=np.int32)
@@ -679,7 +680,9 @@ def result_to_nomad_archive(
         "real_phases_only": bool(cont_cfg.get("real_phases_only", False)),
         "backend": str(exec_cfg.get("backend", tel.get("backend_used", "cpu"))),
         "precision": str(exec_cfg.get("precision", tel.get("precision_used", "fp64"))),
-        "config_json": cfg.to_json() if (cfg is not None and hasattr(cfg, "to_json")) else json.dumps(cfg_dict),
+        "config_json": cfg.to_json()
+        if (cfg is not None and hasattr(cfg, "to_json"))
+        else json.dumps(cfg_dict),
     }
 
     structure_sec: dict[str, Any] = {
@@ -691,7 +694,9 @@ def result_to_nomad_archive(
         "absorber_symbol": str(cl.symbols[abs_idx]),
         "chemical_symbols": [str(s) for s in cl.symbols],
         "atomic_numbers": [int(z) for z in z_arr],
-        "positions_angstrom": np.round(np.asarray(cl.positions_angstrom, dtype=np.float64), 8).tolist(),
+        "positions_angstrom": np.round(
+            np.asarray(cl.positions_angstrom, dtype=np.float64), 8
+        ).tolist(),
     }
     if cl.ionicity is not None:
         structure_sec["ionicity"] = _clean_1d(cl.ionicity)
@@ -756,7 +761,8 @@ def result_to_nomad_archive(
         "program_version": str(taris_version()),
         "created_utc": datetime.now(timezone.utc).isoformat(),
         "entry_name": str(entry_name),
-        "description": description or f"{structure_sec['formula']} {result.spectroscopy} ({result.level or 'none'}, {result.xc})",
+        "description": description
+        or f"{structure_sec['formula']} {result.spectroscopy} ({result.level or 'none'}, {result.xc})",
         "telemetry_json": json.dumps(tel, sort_keys=True),
         "inputs": inputs_sec,
         "structure": structure_sec,
@@ -785,7 +791,11 @@ def result_to_nomad_archive(
         e1_so = np.asarray(rad.e1_so, dtype=np.complex128)
         e2_so = np.asarray(rad.e2_so, dtype=np.complex128)
         # Convention in Taris (radial.py, calculator.py, io/edac.py): col 0 is l0 -> l0-1, col 1 is l0 -> l0+1
-        e1_minus = np.abs(e1[:, 0]) if e1.ndim == 2 and e1.shape[1] >= 1 else np.zeros(n_e, dtype=np.float64)
+        e1_minus = (
+            np.abs(e1[:, 0])
+            if e1.ndim == 2 and e1.shape[1] >= 1
+            else np.zeros(n_e, dtype=np.float64)
+        )
         e1_plus = np.abs(e1[:, 1]) if e1.ndim == 2 and e1.shape[1] >= 2 else np.abs(e1.ravel())
         rad_sec: dict[str, Any] = {
             "spectroscopy": str(rad.spectroscopy.name),
@@ -841,7 +851,13 @@ class TarisNomadParser:
     code_name = "Taris"
     mainfile_name_re = r".*\.h5$"
 
-    def is_mainfile(self, filename: str | pathlib.Path, mime: str | None = None, buffer: bytes | None = None, **kwargs) -> bool:
+    def is_mainfile(
+        self,
+        filename: str | pathlib.Path,
+        mime: str | None = None,
+        buffer: bytes | None = None,
+        **kwargs,
+    ) -> bool:
         """Return True iff `filename` is a Taris NeXus/HDF5 calculation archive."""
         p = pathlib.Path(filename)
         if not p.is_file():
@@ -855,7 +871,9 @@ class TarisNomadParser:
         except Exception:
             return False
 
-    def parse(self, mainfile: str | pathlib.Path, archive: Any = None, logger: Any = None, **kwargs) -> dict[str, Any]:
+    def parse(
+        self, mainfile: str | pathlib.Path, archive: Any = None, logger: Any = None, **kwargs
+    ) -> dict[str, Any]:
         """Parse `mainfile` and optionally populate a NOMAD `EntryArchive` or mutable dict."""
         parsed = parse_taris_hdf5_to_nomad_archive(mainfile)
         if archive is not None:
@@ -883,7 +901,13 @@ def export_nomad_entry(
     xyz_path = d / f"{name}.extxyz"
     arc_path = d / f"{name}.archive.json"
 
-    save_hdf5(result, h5_path, include_descriptors=True, include_potentials=include_potentials, notes=description)
+    save_hdf5(
+        result,
+        h5_path,
+        include_descriptors=True,
+        include_potentials=include_potentials,
+        notes=description,
+    )
     _save_extxyz(result.cluster, xyz_path)
     archive = result_to_nomad_archive(
         result,
@@ -920,17 +944,19 @@ def _render_bundle_readme(bundle_title: str, entry_rows: list[dict[str, Any]]) -
             f"| `{row['name']}` | `{row['formula']}` | {row['spectroscopy']} | {row['level']} | "
             f"{row['n_energies']} | {row['n_atoms']} ({row['n_empty_spheres']}) | {row['n_features']} |"
         )
-    lines.extend([
-        "",
-        "## Upload to NOMAD",
-        "",
-        "1. Drag and drop this `.zip` archive into **NOMAD** (`https://nomad-lab.eu/prod/v1/gui/user/uploads`) or **NOMAD Test** (`https://nomad-lab.eu/prod/v1/test/gui/user/uploads`), **or**",
-        "2. Run from the terminal:",
-        "   ```bash",
-        f'   NOMAD_TOKEN=... taris nomad upload <bundle.zip> --name "{bundle_title}"',
-        "   ```",
-        "",
-    ])
+    lines.extend(
+        [
+            "",
+            "## Upload to NOMAD",
+            "",
+            "1. Drag and drop this `.zip` archive into **NOMAD** (`https://nomad-lab.eu/prod/v1/gui/user/uploads`) or **NOMAD Test** (`https://nomad-lab.eu/prod/v1/test/gui/user/uploads`), **or**",
+            "2. Run from the terminal:",
+            "   ```bash",
+            f'   NOMAD_TOKEN=... taris nomad upload <bundle.zip> --name "{bundle_title}"',
+            "   ```",
+            "",
+        ]
+    )
     return "\n".join(lines)
 
 
@@ -967,6 +993,7 @@ def build_nomad_upload_bundle(
         files_written.append(NOMAD_SCHEMA_FILENAME)
 
         import tempfile
+
         with tempfile.TemporaryDirectory(prefix="taris_nomad_") as td:
             td_path = pathlib.Path(td)
             for name, item, desc in normalized:
@@ -989,19 +1016,21 @@ def build_nomad_upload_bundle(
 
                 arc = json.loads(paths["archive_json"].read_text(encoding="utf-8"))
                 d = arc["data"]
-                entry_rows.append({
-                    "name": name,
-                    "formula": d["structure"]["formula"],
-                    "spectroscopy": d["inputs"]["spectroscopy"],
-                    "level": d["inputs"]["core_level"] or "-",
-                    "n_energies": int(d["t_matrix"]["n_energies"]),
-                    "n_atoms": int(d["structure"]["n_atoms"]),
-                    "n_empty_spheres": int(d["structure"]["n_empty_spheres"]),
-                    "n_features": int(d["ml_descriptors"]["n_features"]),
-                    "h5_bytes": int(paths["h5"].stat().st_size),
-                    "archive_json_bytes": int(paths["archive_json"].stat().st_size),
-                    "extxyz_bytes": int(paths["extxyz"].stat().st_size),
-                })
+                entry_rows.append(
+                    {
+                        "name": name,
+                        "formula": d["structure"]["formula"],
+                        "spectroscopy": d["inputs"]["spectroscopy"],
+                        "level": d["inputs"]["core_level"] or "-",
+                        "n_energies": int(d["t_matrix"]["n_energies"]),
+                        "n_atoms": int(d["structure"]["n_atoms"]),
+                        "n_empty_spheres": int(d["structure"]["n_empty_spheres"]),
+                        "n_features": int(d["ml_descriptors"]["n_features"]),
+                        "h5_bytes": int(paths["h5"].stat().st_size),
+                        "archive_json_bytes": int(paths["archive_json"].stat().st_size),
+                        "extxyz_bytes": int(paths["extxyz"].stat().st_size),
+                    }
+                )
 
         readme_text = _render_bundle_readme(bundle_title, entry_rows)
         zf.writestr("README_NOMAD.md", readme_text)
@@ -1019,7 +1048,14 @@ def build_nomad_upload_bundle(
     }
 
 
-def _http_json(url: str, *, method: str = "GET", headers: dict[str, str] | None = None, data: bytes | None = None, timeout_s: float = 60.0) -> dict[str, Any]:
+def _http_json(
+    url: str,
+    *,
+    method: str = "GET",
+    headers: dict[str, str] | None = None,
+    data: bytes | None = None,
+    timeout_s: float = 60.0,
+) -> dict[str, Any]:
     req = urllib.request.Request(url, data=data, headers=headers or {}, method=method)
     parsed_host = (urllib.parse.urlparse(url).hostname or "").lower()
     is_loopback = parsed_host in {"127.0.0.1", "localhost", "::1"} or parsed_host.startswith("127.")
@@ -1051,7 +1087,9 @@ def upload_to_nomad(
     """Upload a `.zip` bundle to NOMAD via REST API v1 using pure Python stdlib."""
     tok = token or os.environ.get("NOMAD_TOKEN")
     if not tok:
-        raise ValueError("Missing NOMAD authentication token. Pass token=... or set NOMAD_TOKEN env var.")
+        raise ValueError(
+            "Missing NOMAD authentication token. Pass token=... or set NOMAD_TOKEN env var."
+        )
 
     p = pathlib.Path(zip_path)
     if not p.is_file():
@@ -1066,7 +1104,9 @@ def upload_to_nomad(
         "Accept": "application/json",
         "Content-Type": "application/zip",
     }
-    resp = _http_json(url, method="POST", headers=headers, data=payload, timeout_s=max(30.0, timeout_s))
+    resp = _http_json(
+        url, method="POST", headers=headers, data=payload, timeout_s=max(30.0, timeout_s)
+    )
     upload_id = resp.get("upload_id") or (resp.get("data") or {}).get("upload_id")
     if not upload_id:
         raise RuntimeError(f"NOMAD upload response missing upload_id: {resp}")
@@ -1076,7 +1116,9 @@ def upload_to_nomad(
         deadline = time.monotonic() + float(timeout_s)
         poll_headers = {"Authorization": f"Bearer {tok}", "Accept": "application/json"}
         while time.monotonic() < deadline:
-            status_resp = _http_json(f"{api}/uploads/{upload_id}", method="GET", headers=poll_headers, timeout_s=30.0)
+            status_resp = _http_json(
+                f"{api}/uploads/{upload_id}", method="GET", headers=poll_headers, timeout_s=30.0
+            )
             info = status_resp.get("data", status_resp)
             if not info.get("process_running", False):
                 break
@@ -1091,7 +1133,13 @@ def upload_to_nomad(
     pub_resp: dict[str, Any] | None = None
     if publish:
         pub_headers = {"Authorization": f"Bearer {tok}", "Accept": "application/json"}
-        pub_resp = _http_json(f"{api}/uploads/{upload_id}/action/publish", method="POST", headers=pub_headers, data=b"", timeout_s=60.0)
+        pub_resp = _http_json(
+            f"{api}/uploads/{upload_id}/action/publish",
+            method="POST",
+            headers=pub_headers,
+            data=b"",
+            timeout_s=60.0,
+        )
 
     info = status_resp.get("data", status_resp)
     return {

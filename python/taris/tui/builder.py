@@ -9,11 +9,12 @@ Voronoi empty spheres, and exported as an exact reproducible Python script.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 import math
 import pathlib
 import re
-from typing import Any, Sequence
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from typing import Any
 
 import numpy as np
 
@@ -292,7 +293,9 @@ def _build_bulk_ase(spec: BuilderSpec) -> Any:
     try:
         from ase import build as ase_build
     except ImportError as exc:
-        raise ImportError('General crystal builder requires ASE. Install with: pip install "taris[ase]"') from exc
+        raise ImportError(
+            'General crystal builder requires ASE. Install with: pip install "taris[ase]"'
+        ) from exc
 
     kw: dict[str, Any] = {}
     if spec.crystalstructure and spec.crystalstructure != "auto":
@@ -326,7 +329,9 @@ def _apply_op(atoms: Any, op: ModOp, *, default_symbol: str | None = None) -> An
         )
     if op.kind == "move_adsorbate":
         dxy = p.get("dxy", (0.0, 0.0))
-        return surf.move_adsorbate(atoms, dz=float(p.get("dz", 0.0)), dxy=(float(dxy[0]), float(dxy[1])))
+        return surf.move_adsorbate(
+            atoms, dz=float(p.get("dz", 0.0)), dxy=(float(dxy[0]), float(dxy[1]))
+        )
     if op.kind == "vacancy":
         return surf.add_vacancy(
             atoms,
@@ -388,9 +393,10 @@ def build_structure(spec: BuilderSpec, ops: Sequence[ModOp] = ()) -> tuple[Any, 
     is_slab = mode in ("crystal_surface", "file_cleave")
     if mode == "crystal_surface":
         cs = None if spec.crystalstructure == "auto" else spec.crystalstructure
+        facet_t = (int(spec.facet[0]), int(spec.facet[1]), int(spec.facet[2]))
         base = surf.make_surface_slab(
             spec.formula_or_path.strip(),
-            facet=tuple(int(x) for x in spec.facet),
+            facet=facet_t,
             layers=max(1, int(spec.layers)),
             a=spec.a_ang,
             c=spec.c_ang,
@@ -405,15 +411,19 @@ def build_structure(spec: BuilderSpec, ops: Sequence[ModOp] = ()) -> tuple[Any, 
         try:
             import ase.io as ase_io
         except ImportError as exc:
-            raise ImportError('Loading atomic files requires ASE. Install with: pip install "taris[ase]"') from exc
+            raise ImportError(
+                'Loading atomic files requires ASE. Install with: pip install "taris[ase]"'
+            ) from exc
         path = pathlib.Path(spec.formula_or_path).expanduser()
         if not path.exists():
             raise FileNotFoundError(f"Structure file not found: {path}")
-        raw = ase_io.read(str(path))
+        raw_obj = ase_io.read(str(path))
+        raw = raw_obj[0] if isinstance(raw_obj, list) else raw_obj
         if mode == "file_cleave":
+            facet_t = (int(spec.facet[0]), int(spec.facet[1]), int(spec.facet[2]))
             base = surf.make_surface_slab(
                 raw,
-                facet=tuple(int(x) for x in spec.facet),
+                facet=facet_t,
                 layers=max(1, int(spec.layers)),
                 vacuum=float(spec.vacuum_ang),
             )
@@ -500,7 +510,9 @@ def generate_builder_script_lines(spec: BuilderSpec, ops: Sequence[ModOp]) -> li
     abs_sym = spec.absorber_symbol.strip() if spec.absorber_symbol else None
 
     if mode == "file_raw":
-        lines.append(f"raw_cl = taris.Cluster.from_file({spec.formula_or_path!r}, core_hole_label={core_hole!r})")
+        lines.append(
+            f"raw_cl = taris.Cluster.from_file({spec.formula_or_path!r}, core_hole_label={core_hole!r})"
+        )
         lines.append("atoms = taris.surface.cluster_to_ase(raw_cl)")
         for op in ops:
             lines.append(_format_op_call(op, "atoms"))
@@ -551,7 +563,9 @@ def generate_builder_script_lines(spec: BuilderSpec, ops: Sequence[ModOp]) -> li
         lines.append(f"raw = ase.io.read({spec.formula_or_path!r})")
         lines.append("base = raw.repeat((3, 3, 3))")
 
-    pre_ops = [op for op in ops if is_slab and op.kind == "adsorbate" and op.params.get("on_slab", True)]
+    pre_ops = [
+        op for op in ops if is_slab and op.kind == "adsorbate" and op.params.get("on_slab", True)
+    ]
     post_ops = [op for op in ops if op not in pre_ops]
 
     for op in pre_ops:

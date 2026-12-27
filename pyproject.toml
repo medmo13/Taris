@@ -41,3 +41,31 @@ taris = ["libtaris.so", "libtaris.dylib", "taris.dll"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+# E/F = bugs & style, I = import sorting, UP = modern Python syntax, B = bugbear, NPY = NumPy rules
+select = ["E", "F", "I", "UP", "B", "NPY"]
+ignore = [
+    "E741",  # Allow physics symbols like l (angular momentum)
+    "E501",  # Defer long lines to formatter / physics formulas
+    "N802",  # Allow uppercase physics functions (e.g., G0, T)
+    "N803",  # Allow uppercase matrix/field arguments
+    "N806",  # Allow uppercase local matrix/energy symbols (V0, R_P, E_MT)
+    "B905",  # Keep zip() readable in scientific array loops
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["B011"]
+"benchmarks/*" = ["E402"]
+"paper/*" = ["E402"]
+
+[tool.pyright]
+pythonVersion = "3.10"
+typeCheckingMode = "basic"
+include = ["python"]
+extraPaths = ["python"]
+exclude = ["build", "build_asan", "benchmarks", "paper"]

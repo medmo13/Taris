@@ -3,14 +3,21 @@
 from __future__ import annotations
 
 import ctypes
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import IntEnum
-from typing import Any, Mapping, Sequence
+from typing import Any
 
 import numpy as np
 
-from ._lib import C_TarisMpseConfig, C_TarisTelemetry, C_TarisTmatDeviceView, C_TarisTmatOptions, get_lib
-from .constants import BOHR_TO_ANGSTROM, ANGSTROM_TO_BOHR, EV_TO_RY, RY_TO_EV
+from ._lib import (
+    C_TarisMpseConfig,
+    C_TarisTelemetry,
+    C_TarisTmatDeviceView,
+    C_TarisTmatOptions,
+    get_lib,
+)
+from .constants import ANGSTROM_TO_BOHR, BOHR_TO_ANGSTROM, EV_TO_RY, RY_TO_EV
 from .mpse import MpseConfig, PoleSet, normalize_mpse_config
 from .muffintin import MuffinTinResult, XcType, parse_backend, parse_precision
 
@@ -100,10 +107,12 @@ class PrototypeTMatrix:
     energy_idx: int
     proto_idx: int
     lmax_used: int
-    t: np.ndarray        # complex128 shape (lmax_used+1,)
+    t: np.ndarray  # complex128 shape (lmax_used+1,)
     t_minus: np.ndarray  # complex128 shape (lmax_used+1,) (j = l - 1/2 in SO; equals t in NR/SR)
-    delta: np.ndarray    # complex128 shape (lmax_used+1,)
-    delta_minus: np.ndarray | None = None  # complex128 shape (lmax_used+1,) (j = l - 1/2 in SO; equals delta in NR/SR)
+    delta: np.ndarray  # complex128 shape (lmax_used+1,)
+    delta_minus: np.ndarray | None = (
+        None  # complex128 shape (lmax_used+1,) (j = l - 1/2 in SO; equals delta in NR/SR)
+    )
 
     def __post_init__(self) -> None:
         if self.delta_minus is None:
@@ -121,8 +130,8 @@ class TMatrixResult:
     max_l_global: int
     n_energies: int
     n_prototypes: int
-    k_eff: np.ndarray     # complex128 (Bohr^-1)
-    v0_ry: np.ndarray     # complex128 (Ry)
+    k_eff: np.ndarray  # complex128 (Bohr^-1)
+    v0_ry: np.ndarray  # complex128 (Ry)
     table: list[list[PrototypeTMatrix]]  # [ie][ip]
     _handle: int = field(repr=False)
     telemetry: dict[str, int | float | str] = field(default_factory=dict)
@@ -212,7 +221,9 @@ class TMatrixResult:
     @property
     def v0_snell_ev(self) -> np.ndarray:
         """Real inner-potential shift V_{0,snell}(E) in eV such that E_int = E_ext + V_{0,snell}(E)."""
-        return np.ascontiguousarray((float(self.ef_tr_ry) - np.real(self.v0_ry)) * RY_TO_EV, dtype=np.float64)
+        return np.ascontiguousarray(
+            (float(self.ef_tr_ry) - np.real(self.v0_ry)) * RY_TO_EV, dtype=np.float64
+        )
 
     @property
     def v_mt0_ev(self) -> float:
@@ -333,7 +344,9 @@ def compute_tmatrix(
     if imfp_override_angstrom is not None:
         imfp_a = np.ascontiguousarray(imfp_override_angstrom, dtype=np.float64)
         if imfp_a.shape != e_ev.shape:
-            raise ValueError(f"imfp_override_angstrom shape {imfp_a.shape} != energies shape {e_ev.shape}")
+            raise ValueError(
+                f"imfp_override_angstrom shape {imfp_a.shape} != energies shape {e_ev.shape}"
+            )
         imfp_bohr = np.ascontiguousarray(imfp_a * ANGSTROM_TO_BOHR, dtype=np.float64)
         imfp_ptr = imfp_bohr.ctypes.data_as(ctypes.POINTER(ctypes.c_double))
     mcfg = normalize_mpse_config(mpse_config)
@@ -360,9 +373,13 @@ def compute_tmatrix(
         opts.l_promote_cutoff = int(l_promote_cutoff)
         opts.backend = int(be_enum)
         opts.precision = int(prec_enum)
-        opts.poles_override = ctypes.c_void_p(poles._require_handle()) if poles is not None else ctypes.c_void_p(0)
+        opts.poles_override = (
+            ctypes.c_void_p(poles._require_handle()) if poles is not None else ctypes.c_void_p(0)
+        )
         c_mcfg = mcfg.to_c_struct() if mcfg is not None else None
-        opts.mpse_override = ctypes.pointer(c_mcfg) if c_mcfg is not None else ctypes.POINTER(C_TarisMpseConfig)()
+        opts.mpse_override = (
+            ctypes.pointer(c_mcfg) if c_mcfg is not None else ctypes.POINTER(C_TarisMpseConfig)()
+        )
         handle = lib.taris_compute_tmatrix_v3(
             ctypes.c_void_p(mt._handle),
             e_ry.size,
@@ -425,7 +442,7 @@ def compute_tmatrix(
             d_im = np.empty(shape3, dtype=np.float64)
             dm_re = np.empty(shape3, dtype=np.float64)
             dm_im = np.empty(shape3, dtype=np.float64)
-            rc = bulk_fn(
+            rc = bulk_fn(  # type: ignore[operator]
                 ctypes.c_void_p(handle),
                 stride,
                 k_re.ctypes.data_as(c_dbl_p),
@@ -470,7 +487,9 @@ def compute_tmatrix(
                     )
                     for ip, lu in enumerate(lmax_rows[ie])
                 ]
-                for ie, (t_row, tm_row, d_row, dm_row) in enumerate(zip(t_all, tm_all, d_all, dm_all))
+                for ie, (t_row, tm_row, d_row, dm_row) in enumerate(
+                    zip(t_all, tm_all, d_all, dm_all)
+                )
             ]
         else:
             k_eff = np.empty(n_e, dtype=np.complex128)
@@ -478,8 +497,12 @@ def compute_tmatrix(
             kre, kim = ctypes.c_double(0.0), ctypes.c_double(0.0)
             vre, vim = ctypes.c_double(0.0), ctypes.c_double(0.0)
             for ie in range(n_e):
-                lib.taris_tmat_k_eff(ctypes.c_void_p(handle), ie, ctypes.byref(kre), ctypes.byref(kim))
-                lib.taris_tmat_v0_ry(ctypes.c_void_p(handle), ie, ctypes.byref(vre), ctypes.byref(vim))
+                lib.taris_tmat_k_eff(
+                    ctypes.c_void_p(handle), ie, ctypes.byref(kre), ctypes.byref(kim)
+                )
+                lib.taris_tmat_v0_ry(
+                    ctypes.c_void_p(handle), ie, ctypes.byref(vre), ctypes.byref(vim)
+                )
                 k_eff[ie] = kre.value + 1j * kim.value
                 v0_ry[ie] = vre.value + 1j * vim.value
 
@@ -493,7 +516,10 @@ def compute_tmatrix(
                     tmre, tmim = np.empty(n_ch, dtype=np.float64), np.empty(n_ch, dtype=np.float64)
                     dre, dim = np.empty(n_ch, dtype=np.float64), np.empty(n_ch, dtype=np.float64)
                     if hasattr(lib, "taris_tmat_get_entry_so"):
-                        dmre, dmim = np.empty(n_ch, dtype=np.float64), np.empty(n_ch, dtype=np.float64)
+                        dmre, dmim = (
+                            np.empty(n_ch, dtype=np.float64),
+                            np.empty(n_ch, dtype=np.float64),
+                        )
                         rc = lib.taris_tmat_get_entry_so(
                             ctypes.c_void_p(handle),
                             ie,

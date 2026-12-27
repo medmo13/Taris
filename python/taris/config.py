@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
-from enum import IntEnum
 import json
 import pathlib
-from typing import Any, Mapping
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass, field
+from enum import IntEnum
+from typing import Any
 
 
 class MtMode(IntEnum):
@@ -175,21 +176,31 @@ class TarisConfig:
         return text
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "TarisConfig":
+    def from_dict(cls, data: Mapping[str, Any]) -> TarisConfig:
         """Reconstruct a `TarisConfig` from a dictionary (e.g., JSON/HDF5 provenance)."""
         return cls(
             spectroscopy=str(data.get("spectroscopy", "PED")),
-            core_hole=CoreHole(**data["core_hole"]) if data.get("core_hole") is not None else CoreHole(),
-            potential=PotentialConfig(**data["potential"]) if data.get("potential") is not None else PotentialConfig(),
-            optical=OpticalConfig(**data["optical"]) if data.get("optical") is not None else OpticalConfig(),
-            continuum=ContinuumConfig(**data["continuum"]) if data.get("continuum") is not None else ContinuumConfig(),
-            execution=ExecutionConfig(**data["execution"]) if data.get("execution") is not None else ExecutionConfig(),
+            core_hole=CoreHole(**data["core_hole"])
+            if data.get("core_hole") is not None
+            else CoreHole(),
+            potential=PotentialConfig(**data["potential"])
+            if data.get("potential") is not None
+            else PotentialConfig(),
+            optical=OpticalConfig(**data["optical"])
+            if data.get("optical") is not None
+            else OpticalConfig(),
+            continuum=ContinuumConfig(**data["continuum"])
+            if data.get("continuum") is not None
+            else ContinuumConfig(),
+            execution=ExecutionConfig(**data["execution"])
+            if data.get("execution") is not None
+            else ExecutionConfig(),
             cache=CacheConfig(**data["cache"]) if data.get("cache") is not None else CacheConfig(),
             schema_version=str(data.get("schema_version", "taris.config/v0.2.0")),
         )
 
     @classmethod
-    def from_json(cls, source: str | pathlib.Path) -> "TarisConfig":
+    def from_json(cls, source: str | pathlib.Path) -> TarisConfig:
         """Load a `TarisConfig` from a JSON string or `.json` file path."""
         if isinstance(source, pathlib.Path):
             text = source.read_text(encoding="utf-8")
@@ -219,7 +230,7 @@ class TarisConfig:
         imfp: str | float | None = None,
         backend: str = "cpu",
         precision: str = "fp64",
-    ) -> "TarisConfig":
+    ) -> TarisConfig:
         """Standard Photoelectron Diffraction (PED/XPD/ARPEFS) preset."""
         return cls(
             spectroscopy="PED",
@@ -242,7 +253,7 @@ class TarisConfig:
         s02: float = 1.0,
         backend: str = "cpu",
         precision: str = "fp64",
-    ) -> "TarisConfig":
+    ) -> TarisConfig:
         """X-ray Absorption Spectroscopy (XANES / EXAFS) preset."""
         return cls(
             spectroscopy="XAS",
@@ -261,7 +272,7 @@ class TarisConfig:
         imfp: str | float | None = "tpp2m",
         backend: str = "cpu",
         precision: str = "fp64",
-    ) -> "TarisConfig":
+    ) -> TarisConfig:
         """Low-Energy Electron Diffraction (LEED, no core hole) preset."""
         return cls(
             spectroscopy="LEED",
@@ -281,7 +292,7 @@ class TarisConfig:
         imfp: str | float | None = None,
         backend: str = "cpu",
         precision: str = "fp64",
-    ) -> "TarisConfig":
+    ) -> TarisConfig:
         """Auger Electron Diffraction (AED, unpolarized outgoing angular state) preset."""
         return cls(
             spectroscopy="AED",
@@ -305,7 +316,7 @@ class TarisConfig:
         max_tl: int = 48,
         backend: str = "cpu",
         precision: str = "fp64",
-    ) -> "TarisConfig":
+    ) -> TarisConfig:
         """Hard X-ray Photoelectron Diffraction / Spectroscopy (HAXPES, high-KE E1+E2) preset."""
         return cls(
             spectroscopy="PED",

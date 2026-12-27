@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from collections import Counter
 import math
-from typing import Any, Callable, Mapping, Sequence
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any
 
 import numpy as np
 
@@ -62,7 +63,7 @@ def tpp2m_imfp_angstrom(
     ep = 28.816 * math.sqrt(nv * rho / mol_wt)
     if rho <= 0.0:
         raise ValueError(f"TPP-2M density rho_g_cm3 must be positive, got {rho}")
-    beta = -0.10 + 0.944 / math.sqrt(ep * ep + eg * eg) + 0.069 * (rho ** 0.1)
+    beta = -0.10 + 0.944 / math.sqrt(ep * ep + eg * eg) + 0.069 * (rho**0.1)
     gamma = 0.191 / math.sqrt(rho)
     u = (ep * ep) / 829.4
     c = 1.97 - 0.91 * u
@@ -83,7 +84,9 @@ def infer_tpp2m_material(
         sym = next(iter(counts))
         if sym == "C" and positions_angstrom is not None:
             pos_all = np.asarray(positions_angstrom, dtype=np.float64)
-            real_mask = np.array([bool(s.strip() and s.strip().lower() != "x") for s in symbols], dtype=bool)
+            real_mask = np.array(
+                [bool(s.strip() and s.strip().lower() != "x") for s in symbols], dtype=bool
+            )
             if pos_all.ndim == 2 and pos_all.shape[0] == len(symbols):
                 pos = pos_all[real_mask]
                 if pos.shape[0] >= 2:
@@ -148,7 +151,7 @@ def resolve_imfp_angstrom(
         if vals.ndim == 0:
             vals = np.full(energies_ev.shape, float(vals), dtype=np.float64)
     elif np.ndim(imfp) == 0:
-        vals = np.full(energies_ev.shape, float(imfp), dtype=np.float64)
+        vals = np.full(energies_ev.shape, float(np.asarray(imfp).item()), dtype=np.float64)
     else:
         vals = np.asarray(imfp, dtype=np.float64)
 

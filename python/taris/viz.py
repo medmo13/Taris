@@ -19,7 +19,8 @@ import subprocess
 import sys
 import tempfile
 import webbrowser
-from typing import Any, Iterator, Sequence
+from collections.abc import Iterator, Sequence
+from typing import Any
 
 import numpy as np
 
@@ -30,17 +31,109 @@ _VIZ_OVERRIDE: bool | None = None
 # Cordero et al. (2008) covalent radii in Angstroms for Z = 0..103 (zero ASE dependency)
 _COVALENT_RADII_ANG = (
     0.00,
-    0.31, 0.28, 1.28, 0.96, 0.84, 0.76, 0.71, 0.66, 0.57, 0.58,
-    1.66, 1.41, 1.21, 1.11, 1.07, 1.05, 1.02, 1.06, 2.03, 1.76,
-    1.70, 1.60, 1.53, 1.39, 1.39, 1.32, 1.26, 1.24, 1.32, 1.22,
-    1.22, 1.20, 1.19, 1.20, 1.20, 1.16, 2.20, 1.95, 1.90, 1.75,
-    1.64, 1.54, 1.47, 1.46, 1.42, 1.39, 1.45, 1.44, 1.42, 1.39,
-    1.39, 1.38, 1.39, 1.40, 2.44, 2.15, 2.07, 2.04, 2.03, 2.01,
-    1.99, 1.98, 1.98, 1.96, 1.94, 1.92, 1.92, 1.89, 1.90, 1.87,
-    1.87, 1.75, 1.70, 1.62, 1.51, 1.44, 1.41, 1.36, 1.36, 1.32,
-    1.45, 1.46, 1.48, 1.40, 1.50, 1.50, 2.60, 2.21, 2.15, 2.06,
-    2.00, 1.96, 1.90, 1.87, 1.80, 1.69, 1.68, 1.68, 1.65, 1.67,
-    1.73, 1.76, 1.61,
+    0.31,
+    0.28,
+    1.28,
+    0.96,
+    0.84,
+    0.76,
+    0.71,
+    0.66,
+    0.57,
+    0.58,
+    1.66,
+    1.41,
+    1.21,
+    1.11,
+    1.07,
+    1.05,
+    1.02,
+    1.06,
+    2.03,
+    1.76,
+    1.70,
+    1.60,
+    1.53,
+    1.39,
+    1.39,
+    1.32,
+    1.26,
+    1.24,
+    1.32,
+    1.22,
+    1.22,
+    1.20,
+    1.19,
+    1.20,
+    1.20,
+    1.16,
+    2.20,
+    1.95,
+    1.90,
+    1.75,
+    1.64,
+    1.54,
+    1.47,
+    1.46,
+    1.42,
+    1.39,
+    1.45,
+    1.44,
+    1.42,
+    1.39,
+    1.39,
+    1.38,
+    1.39,
+    1.40,
+    2.44,
+    2.15,
+    2.07,
+    2.04,
+    2.03,
+    2.01,
+    1.99,
+    1.98,
+    1.98,
+    1.96,
+    1.94,
+    1.92,
+    1.92,
+    1.89,
+    1.90,
+    1.87,
+    1.87,
+    1.75,
+    1.70,
+    1.62,
+    1.51,
+    1.44,
+    1.41,
+    1.36,
+    1.36,
+    1.32,
+    1.45,
+    1.46,
+    1.48,
+    1.40,
+    1.50,
+    1.50,
+    2.60,
+    2.21,
+    2.15,
+    2.06,
+    2.00,
+    1.96,
+    1.90,
+    1.87,
+    1.80,
+    1.69,
+    1.68,
+    1.68,
+    1.65,
+    1.67,
+    1.73,
+    1.76,
+    1.61,
 )
 
 
@@ -66,6 +159,7 @@ def _downsample_2x_rgb(img_arr: np.ndarray, size: int) -> np.ndarray:
         blk = img_arr.reshape(size, 2, size, 2, 3).mean(axis=(1, 3))
         return (np.clip(blk, 0.0, 1.0) * 255.0).round().astype(np.uint8)
     return rgb_u8
+
 
 # Desaturated studio/VESTA-calibrated element palette (normalized sRGB hex)
 _VESTA_COLORS: dict[str, str] = {
@@ -315,11 +409,15 @@ def _resolve_colors_and_sizes(
     is_es = z_nums == 0
     pos = cl.positions_angstrom
     layers = _assign_layers(pos[:, 2], is_es)
-    proto_ids = np.asarray(muffintin.atom_to_proto, dtype=np.int32) if muffintin is not None else None
+    proto_ids = (
+        np.asarray(muffintin.atom_to_proto, dtype=np.int32) if muffintin is not None else None
+    )
 
     mode = str(color_by).strip().lower()
     if mode not in {"element", "layer", "prototype"}:
-        raise ValueError(f"Unsupported color_by='{color_by}'. Expected 'element', 'layer', or 'prototype'.")
+        raise ValueError(
+            f"Unsupported color_by='{color_by}'. Expected 'element', 'layer', or 'prototype'."
+        )
 
     colors: list[str] = []
     for i, (sym, z) in enumerate(zip(cl.symbols, z_nums)):
@@ -342,7 +440,10 @@ def _resolve_colors_and_sizes(
 def _estimate_mt_radii_ang(cl, muffintin: Any | None) -> np.ndarray:
     if muffintin is not None:
         a2p = np.asarray(muffintin.atom_to_proto, dtype=np.int32)
-        return np.array([muffintin.prototypes[int(p)].r_mt_bohr * BOHR_TO_ANGSTROM for p in a2p], dtype=np.float64)
+        return np.array(
+            [muffintin.prototypes[int(p)].r_mt_bohr * BOHR_TO_ANGSTROM for p in a2p],
+            dtype=np.float64,
+        )
     if cl.r_mt_angstrom is not None:
         return np.asarray(cl.r_mt_angstrom, dtype=np.float64)
     pos = cl.positions_angstrom
@@ -368,7 +469,9 @@ def _ball_radii_ang(cl, muffintin: Any | None, style: str) -> np.ndarray:
     if st == "space_filling":
         return mt
     if st != "ball_and_stick":
-        raise ValueError(f"Unsupported style='{style}'. Expected 'ball_and_stick' or 'space_filling'.")
+        raise ValueError(
+            f"Unsupported style='{style}'. Expected 'ball_and_stick' or 'space_filling'."
+        )
     # VESTA ball-and-stick proportions: compact covalent spheres (~0.36-0.54 A) + generous glass ES (~0.62*r_MT)
     r = np.where(
         is_es,
@@ -379,7 +482,9 @@ def _ball_radii_ang(cl, muffintin: Any | None, style: str) -> np.ndarray:
     return r
 
 
-def _camera_basis(view: str | None = None, *, elev: float | None = None, azim: float | None = None) -> tuple[np.ndarray, float, float]:
+def _camera_basis(
+    view: str | None = None, *, elev: float | None = None, azim: float | None = None
+) -> tuple[np.ndarray, float, float]:
     """Return 3x3 column matrix [u_right, w_up, v_cam] and (elev_deg, azim_deg)."""
     if view is not None and elev is None and azim is None:
         vn = view.strip().lower()
@@ -397,9 +502,15 @@ def _camera_basis(view: str | None = None, *, elev: float | None = None, azim: f
 
     el = np.deg2rad(el_d)
     az = np.deg2rad(az_d)
-    v_cam = np.array([np.cos(el) * np.cos(az), np.cos(el) * np.sin(az), np.sin(el)], dtype=np.float64)
+    v_cam = np.array(
+        [np.cos(el) * np.cos(az), np.cos(el) * np.sin(az), np.sin(el)], dtype=np.float64
+    )
     v_cam /= np.linalg.norm(v_cam)
-    world_up = np.array([0.0, 1.0, 0.0], dtype=np.float64) if abs(v_cam[2]) > 0.999 else np.array([0.0, 0.0, 1.0], dtype=np.float64)
+    world_up = (
+        np.array([0.0, 1.0, 0.0], dtype=np.float64)
+        if abs(v_cam[2]) > 0.999
+        else np.array([0.0, 0.0, 1.0], dtype=np.float64)
+    )
     u_right = np.cross(world_up, v_cam)
     u_right /= np.linalg.norm(u_right)
     w_up = np.cross(v_cam, u_right)
@@ -483,7 +594,9 @@ def _draw_triad_and_scalebar(
             ly = int(round(cy - dy * (axis_len + max(11, w // 52))))
             draw.text((lx - 4, ly - 7), lbl, fill=col, font=font)
         r_orig = max(3, w // 180)
-        draw.ellipse([(cx - r_orig, cy - r_orig), (cx + r_orig, cy + r_orig)], fill=(51, 65, 85, 255))
+        draw.ellipse(
+            [(cx - r_orig, cy - r_orig), (cx + r_orig, cy + r_orig)], fill=(51, 65, 85, 255)
+        )
 
     if draw_scalebar and px_per_ang > 5.0:
         bar_ang = 2.0
@@ -499,7 +612,12 @@ def _draw_triad_and_scalebar(
         draw.line([(x0, y0 - 4), (x0, y0 + 4)], fill=(51, 65, 85, 235), width=lw)
         draw.line([(x1, y0 - 4), (x1, y0 + 4)], fill=(51, 65, 85, 235), width=lw)
         lbl_sb = f"{bar_ang:.0f} Å"
-        draw.text((int(0.5 * (x0 + x1)) - 12, y0 - max(17, w // 32)), lbl_sb, fill=(51, 65, 85, 240), font=font)
+        draw.text(
+            (int(0.5 * (x0 + x1)) - 12, y0 - max(17, w // 32)),
+            lbl_sb,
+            fill=(51, 65, 85, 240),
+            font=font,
+        )
 
     return img
 
@@ -582,7 +700,9 @@ def render_cluster_image(
         if ix1 <= ix0 or iy1 <= iy0:
             continue
 
-        dx, dy = np.broadcast_arrays(xs_world[ix0:ix1][None, :] - cx, ys_world[iy0:iy1][:, None] - cy)
+        dx, dy = np.broadcast_arrays(
+            xs_world[ix0:ix1][None, :] - cx, ys_world[iy0:iy1][:, None] - cy
+        )
         d2 = dx * dx + dy * dy
         inside = d2 <= r2
         if not np.any(inside):
@@ -638,7 +758,9 @@ def render_cluster_image(
         if ix1 <= ix0 or iy1 <= iy0:
             continue
 
-        rx, ry = np.broadcast_arrays(xs_world[ix0:ix1][None, :] - pa[0], ys_world[iy0:iy1][:, None] - pa[1])
+        rx, ry = np.broadcast_arrays(
+            xs_world[ix0:ix1][None, :] - pa[0], ys_world[iy0:iy1][:, None] - pa[1]
+        )
         rz = -pa[2]
         rdot = rx * ax_u[0] + ry * ax_u[1] + rz * ax_u[2]
         ux = rx - rdot * ax_u[0]
@@ -653,7 +775,7 @@ def render_cluster_image(
             continue
 
         t_hit = (-q1 + np.sqrt(np.maximum(0.0, disc))) / v_dot_v
-        s_proj = (rx * ax_u[0] + ry * ax_u[1] + (t_hit - pa[2]) * ax_u[2])
+        s_proj = rx * ax_u[0] + ry * ax_u[1] + (t_hit - pa[2]) * ax_u[2]
         valid = hit_c & (s_proj >= 0.0) & (s_proj <= blen)
         if not np.any(valid):
             continue
@@ -665,7 +787,9 @@ def render_cluster_image(
 
         sub_z[upd] = t_hit[upd]
         hit_mask[iy0:iy1, ix0:ix1][upd] = True
-        owner_buf[iy0:iy1, ix0:ix1][upd] = -2  # bonds do not shadow-test self against endcap spheres harshly
+        owner_buf[iy0:iy1, ix0:ix1][
+            upd
+        ] = -2  # bonds do not shadow-test self against endcap spheres harshly
         s_u = s_proj[upd]
         is_first_half = s_u <= 0.5 * blen
         c_hit = np.where(is_first_half[:, None], rgb_sites[a][None, :], rgb_sites[b][None, :])
@@ -730,7 +854,7 @@ def render_cluster_image(
             # Inigo Quilez exact analytic sphere occlusion factor
             nd = np.maximum(0.0, np.sum(Dm * N_hit[mask_other], axis=1) * inv_d)
             occ = np.clip((r2_j / np.maximum(dm2, r2_j)) * nd, 0.0, 0.72)
-            ao[mask_other] *= (1.0 - 0.85 * occ)
+            ao[mask_other] *= 1.0 - 0.85 * occ
 
             # Ray-sphere shadow test along L_key
             proj_l = Dm @ L_key
@@ -738,22 +862,33 @@ def render_cluster_image(
             if np.any(in_front):
                 perp2 = dm2[in_front] - proj_l[in_front] ** 2
                 # Smooth soft penumbra edge around sphere silhouette
-                s_fac = np.clip((np.sqrt(np.maximum(perp2, 0.0)) - 0.82 * r_j) / (0.28 * r_j + 1e-9), 0.36, 1.0)
+                s_fac = np.clip(
+                    (np.sqrt(np.maximum(perp2, 0.0)) - 0.82 * r_j) / (0.28 * r_j + 1e-9), 0.36, 1.0
+                )
                 idx_m = np.where(mask_other)[0][in_front]
                 shadow[idx_m] = np.minimum(shadow[idx_m], s_fac)
 
         ao = np.clip(ao, 0.42, 1.0)
         diff_key = np.maximum(0.0, N_hit @ L_key) * shadow
         diff_fill = np.maximum(0.0, N_hit @ L_fill)
-        rim = np.maximum(0.0, 1.0 - np.abs(N_hit @ V_dir)) ** 2.2 * np.maximum(0.25, 0.5 + 0.5 * (N_hit @ L_rim))
+        rim = np.maximum(0.0, 1.0 - np.abs(N_hit @ V_dir)) ** 2.2 * np.maximum(
+            0.25, 0.5 + 0.5 * (N_hit @ L_rim)
+        )
 
         spec_key = (np.maximum(0.0, N_hit @ H_key) ** spow) * sstr * shadow
         spec_fill = (np.maximum(0.0, N_hit @ H_fill) ** (0.5 * spow)) * (0.35 * sstr)
 
         lit = (
-            albedo * (0.26 * ao[:, None] + 0.76 * diff_key[:, None] * np.array([1.02, 0.99, 0.95])
-                      + 0.28 * diff_fill[:, None] * np.array([0.92, 0.97, 1.04]) * ao[:, None])
-            + (spec_key[:, None] * np.array([1.0, 0.98, 0.95]) + spec_fill[:, None] * np.array([0.92, 0.96, 1.0]))
+            albedo
+            * (
+                0.26 * ao[:, None]
+                + 0.76 * diff_key[:, None] * np.array([1.02, 0.99, 0.95])
+                + 0.28 * diff_fill[:, None] * np.array([0.92, 0.97, 1.04]) * ao[:, None]
+            )
+            + (
+                spec_key[:, None] * np.array([1.0, 0.98, 0.95])
+                + spec_fill[:, None] * np.array([0.92, 0.96, 1.0])
+            )
             + 0.10 * rim[:, None] * (0.4 + 0.6 * albedo)
         )
 
@@ -764,7 +899,9 @@ def render_cluster_image(
         img_arr[hy, hx] = np.clip(lit, 0.0, 1.0)
 
     # 4. Translucent coordination polyhedron around absorber (VESTA gold glass cage)
-    poly_faces = _absorber_nn_polyhedron_faces(cl) if (show_polyhedron and style != "space_filling") else []
+    poly_faces = (
+        _absorber_nn_polyhedron_faces(cl) if (show_polyhedron and style != "space_filling") else []
+    )
     edge_pairs: set[tuple[int, int]] = set()
     if poly_faces:
         face_records = []
@@ -833,16 +970,22 @@ def render_cluster_image(
             iys = np.clip(np.round((half_ang - ey) * px_per_ang).astype(int), 0, res - 1)
             vis_e = ez >= (z_buf[iys, ixs] - 0.02)
             edge_col = np.array([0.72, 0.50, 0.14], dtype=np.float64)
-            img_arr[iys[vis_e], ixs[vis_e]] = 0.35 * img_arr[iys[vis_e], ixs[vis_e]] + 0.65 * edge_col
+            img_arr[iys[vis_e], ixs[vis_e]] = (
+                0.35 * img_arr[iys[vis_e], ixs[vis_e]] + 0.65 * edge_col
+            )
 
     # 5. Translucent Fresnel Glass Spheres for Z=0 Empty Spheres (and optional MT Glass Shells)
     glass_list: list[tuple[float, int, float, np.ndarray]] = []
     if show_empty_spheres:
         for idx in np.where(is_es)[0]:
-            glass_list.append((float(pos_cam[idx, 2]), int(idx), float(radii_ball[idx]), _hex_to_rgb01("#22B8CF")))
+            glass_list.append(
+                (float(pos_cam[idx, 2]), int(idx), float(radii_ball[idx]), _hex_to_rgb01("#22B8CF"))
+            )
     if show_mt_spheres:
         for idx in np.where(~is_es)[0]:
-            glass_list.append((float(pos_cam[idx, 2]), int(idx), float(radii_mt[idx]), _hex_to_rgb01("#94A3B8")))
+            glass_list.append(
+                (float(pos_cam[idx, 2]), int(idx), float(radii_mt[idx]), _hex_to_rgb01("#94A3B8"))
+            )
 
     if glass_list:
         glass_list.sort(key=lambda t: t[0])  # back-to-front
@@ -861,7 +1004,9 @@ def render_cluster_image(
             if ix1 <= ix0 or iy1 <= iy0:
                 continue
 
-            dx, dy = np.broadcast_arrays(xs_world[ix0:ix1][None, :] - cx, ys_world[iy0:iy1][:, None] - cy)
+            dx, dy = np.broadcast_arrays(
+                xs_world[ix0:ix1][None, :] - cx, ys_world[iy0:iy1][:, None] - cy
+            )
             d2 = dx * dx + dy * dy
             inside = d2 <= r2
             if not np.any(inside):
@@ -894,7 +1039,9 @@ def render_cluster_image(
     try:
         from PIL import Image
 
-        pil_hi = Image.fromarray((np.clip(img_arr, 0.0, 1.0) * 255.0).round().astype(np.uint8), mode="RGB")
+        pil_hi = Image.fromarray(
+            (np.clip(img_arr, 0.0, 1.0) * 255.0).round().astype(np.uint8), mode="RGB"
+        )
         if ss > 1:
             pil_out = pil_hi.resize((int(size), int(size)), resample=Image.Resampling.LANCZOS)
         else:
@@ -926,8 +1073,12 @@ def _draw_legend_row(
 
     z_nums = cl.atomic_numbers
     is_es = z_nums == 0
-    colors, _, _, layers = _resolve_colors_and_sizes(cl, color_by, muffintin, highlight_absorber=highlight_absorber)
-    proto_ids = np.asarray(muffintin.atom_to_proto, dtype=np.int32) if muffintin is not None else None
+    colors, _, _, layers = _resolve_colors_and_sizes(
+        cl, color_by, muffintin, highlight_absorber=highlight_absorber
+    )
+    proto_ids = (
+        np.asarray(muffintin.atom_to_proto, dtype=np.int32) if muffintin is not None else None
+    )
 
     entries: list[tuple[str, str, bool]] = []
     seen_labels: set[str] = set()
@@ -938,7 +1089,9 @@ def _draw_legend_row(
 
     if color_by == "element":
         for i, (sym, z) in enumerate(zip(cl.symbols, z_nums)):
-            if is_es[i] or (highlight_absorber and i == cl.absorber_index and list(cl.symbols).count(sym) == 1):
+            if is_es[i] or (
+                highlight_absorber and i == cl.absorber_index and list(cl.symbols).count(sym) == 1
+            ):
                 continue
             if sym not in seen_labels:
                 seen_labels.add(sym)
@@ -959,7 +1112,13 @@ def _draw_legend_row(
 
     n_es = int(np.sum(is_es))
     if show_empty_spheres and n_es > 0:
-        entries.append((f"Z=0 ES glass (n={n_es})" if compact else f"Empty spheres (Z=0 glass, n={n_es})", _VESTA_COLORS["X"], True))
+        entries.append(
+            (
+                f"Z=0 ES glass (n={n_es})" if compact else f"Empty spheres (Z=0 glass, n={n_es})",
+                _VESTA_COLORS["X"],
+                True,
+            )
+        )
 
     n_ent = max(1, len(entries))
     if compact and n_ent >= 3:
@@ -980,7 +1139,8 @@ def _draw_legend_row(
 
     for (x0, y0), (lbl, col, is_glass) in zip(coords, entries):
         ax.scatter(
-            [x0], [y0],
+            [x0],
+            [y0],
             s=msize,
             color=col,
             alpha=0.40 if is_glass else 0.96,
@@ -988,7 +1148,14 @@ def _draw_legend_row(
             linewidths=1.1,
         )
         if not is_glass:
-            ax.scatter([x0 - 0.06], [y0 + 0.06], s=msize * 0.16, color="#FFFFFF", alpha=0.55, edgecolors="none")
+            ax.scatter(
+                [x0 - 0.06],
+                [y0 + 0.06],
+                s=msize * 0.16,
+                color="#FFFFFF",
+                alpha=0.55,
+                edgecolors="none",
+            )
         ax.text(x0 + 0.35, y0, lbl, ha="left", va="center", fontsize=fsize, color="#1E293B")
 
 
@@ -1064,7 +1231,11 @@ def plot_cluster(
 
     n_es = int(np.sum(cl.atomic_numbers == 0))
     n_real = cl.n_atoms - n_es
-    default_title = f"Cluster Structure ({n_real} atoms" + (f" + {n_es} Z=0 empty spheres" if n_es else "") + ")"
+    default_title = (
+        f"Cluster Structure ({n_real} atoms"
+        + (f" + {n_es} Z=0 empty spheres" if n_es else "")
+        + ")"
+    )
     fig.suptitle(title if title is not None else default_title, fontsize=11.0, fontweight="bold")
 
     if save_path is not None:
@@ -1105,7 +1276,11 @@ def export_povray(
         cl, color_by, muffintin, highlight_absorber=highlight_absorber
     )
     radii = _ball_radii_ang(cl, muffintin, style)
-    bonds = _compute_bonds(pos, is_es, z_nums=cl.atomic_numbers) if (show_bonds and style != "space_filling") else []
+    bonds = (
+        _compute_bonds(pos, is_es, z_nums=cl.atomic_numbers)
+        if (show_bonds and style != "space_filling")
+        else []
+    )
 
     R_cam, _, _ = _camera_basis(None, elev=elev, azim=azim)
     cam_dist = max(float(np.max(np.linalg.norm(p, axis=1))) * 3.1, 10.0)
@@ -1124,8 +1299,8 @@ def export_povray(
         f"  up <{cam_up[0]:.4f}, {cam_up[1]:.4f}, {cam_up[2]:.4f}> * {cam_dist * 0.58:.4f}",
         f"  right <{cam_right[0]:.4f}, {cam_right[1]:.4f}, {cam_right[2]:.4f}> * {cam_dist * 0.58:.4f}",
         "}",
-        f"light_source {{ <{cam_loc[0]-10:.2f}, {cam_loc[1]+12:.2f}, {cam_loc[2]+10:.2f}> color rgb <1.05, 1.02, 0.96> }}",
-        f"light_source {{ <{cam_loc[0]+14:.2f}, {cam_loc[1]-4:.2f}, {cam_loc[2]+6:.2f}> color rgb <0.40, 0.45, 0.52> shadowless }}",
+        f"light_source {{ <{cam_loc[0] - 10:.2f}, {cam_loc[1] + 12:.2f}, {cam_loc[2] + 10:.2f}> color rgb <1.05, 1.02, 0.96> }}",
+        f"light_source {{ <{cam_loc[0] + 14:.2f}, {cam_loc[1] - 4:.2f}, {cam_loc[2] + 6:.2f}> color rgb <0.40, 0.45, 0.52> shadowless }}",
     ]
     for i in range(cl.n_atoms):
         c = _hex_to_rgb01(colors_hex[i])
@@ -1412,10 +1587,16 @@ def view_cluster(
     cl = _coerce_cluster(cluster)
     mode = str(backend).strip().lower()
     if mode not in {"auto", "matplotlib", "ase", "html"}:
-        raise ValueError(f"Unsupported viewer backend='{backend}'. Expected 'auto', 'matplotlib', 'ase', or 'html'.")
+        raise ValueError(
+            f"Unsupported viewer backend='{backend}'. Expected 'auto', 'matplotlib', 'ase', or 'html'."
+        )
 
     if mode == "html":
-        if not (save_html is not None and not open_browser) and not _effective_show(enabled) and save_html is None:
+        if (
+            not (save_html is not None and not open_browser)
+            and not _effective_show(enabled)
+            and save_html is None
+        ):
             return None
         out = (
             pathlib.Path(save_html)
@@ -1466,7 +1647,7 @@ def view_cluster(
     }
 
     fig = plt.figure(figsize=(8.8, 6.6), facecolor="#FFFFFF")
-    ax = fig.add_axes([0.02, 0.04, 0.70, 0.90])
+    ax = fig.add_axes((0.02, 0.04, 0.70, 0.90))
     ax.axis("off")
 
     def _redraw(fast: bool = False) -> None:
@@ -1520,7 +1701,7 @@ def view_cluster(
     fig.canvas.mpl_connect("button_release_event", _on_release)
     fig.canvas.mpl_connect("motion_notify_event", _on_move)
 
-    ax_chk = fig.add_axes([0.74, 0.56, 0.23, 0.28], frameon=True)
+    ax_chk = fig.add_axes((0.74, 0.56, 0.23, 0.28), frameon=True)
     ax_chk.set_title("Display Layers", fontsize=9, fontweight="bold")
     chk = CheckButtons(
         ax_chk,
@@ -1528,25 +1709,31 @@ def view_cluster(
         [state["es"], state["poly"], state["bonds"], state["mt"]],
     )
 
-    def _on_chk(label: str) -> None:
+    def _on_chk(label: str | None) -> None:
+        if label is None:
+            return
         kmap = {"Empty Spheres": "es", "Polyhedron": "poly", "Bonds": "bonds", "MT Shells": "mt"}
         state[kmap[label]] = not state[kmap[label]]
         _redraw(fast=False)
 
     chk.on_clicked(_on_chk)
 
-    ax_rad = fig.add_axes([0.74, 0.26, 0.23, 0.24], frameon=True)
+    ax_rad = fig.add_axes((0.74, 0.26, 0.23, 0.24), frameon=True)
     ax_rad.set_title("Color By", fontsize=9, fontweight="bold")
     modes = ["element", "layer", "prototype"]
-    rad = RadioButtons(ax_rad, modes, active=modes.index(state["color_by"]) if state["color_by"] in modes else 0)
+    rad = RadioButtons(
+        ax_rad, modes, active=modes.index(state["color_by"]) if state["color_by"] in modes else 0
+    )
 
-    def _on_rad(label: str) -> None:
+    def _on_rad(label: str | None) -> None:
+        if label is None:
+            return
         state["color_by"] = label
         _redraw(fast=False)
 
     rad.on_clicked(_on_rad)
 
-    ax_btn = fig.add_axes([0.74, 0.14, 0.23, 0.07])
+    ax_btn = fig.add_axes((0.74, 0.14, 0.23, 0.07))
     btn = Button(ax_btn, "Save High-Res PNG")
 
     def _on_save(_ev) -> None:
@@ -1674,7 +1861,9 @@ def plot_tmatrix(
             ax1.bar(ls, np.abs(t_vec), color="#0072B2", width=0.65)
         ax1.set_xlabel("Angular Momentum l")
         ax1.set_ylabel("|t_l|")
-        ax1.set_title(f"(a) Partial-Wave |t_l| @ {energies[0]:.1f} eV (Proto {proto_idx})", fontweight="bold")
+        ax1.set_title(
+            f"(a) Partial-Wave |t_l| @ {energies[0]:.1f} eV (Proto {proto_idx})", fontweight="bold"
+        )
         d_re = np.real(ent.delta[: ent.lmax_used + 1])
         if is_so and hasattr(ent, "delta_minus"):
             dm_re = np.real(ent.delta_minus[: ent.lmax_used + 1])
@@ -1688,11 +1877,41 @@ def plot_tmatrix(
         ax2.set_title(f"(b) Phase Shifts Re[delta_l] @ {energies[0]:.1f} eV", fontweight="bold")
     else:
         for idx, l in enumerate(l_values):
-            mags = np.array([abs(tm.get_t(ie, proto_idx)[l]) if l <= tm.table[ie][proto_idx].lmax_used else 0.0 for ie in range(energies.size)])
-            ax1.plot(energies, mags, "-o", ms=3.0, color=cols[idx % len(cols)], lw=1.4, label=f"l={l}" + (" (+)" if is_so and l >= 1 else ""))
+            mags = np.array(
+                [
+                    abs(tm.get_t(ie, proto_idx)[l])
+                    if l <= tm.table[ie][proto_idx].lmax_used
+                    else 0.0
+                    for ie in range(energies.size)
+                ]
+            )
+            ax1.plot(
+                energies,
+                mags,
+                "-o",
+                ms=3.0,
+                color=cols[idx % len(cols)],
+                lw=1.4,
+                label=f"l={l}" + (" (+)" if is_so and l >= 1 else ""),
+            )
             if is_so and l >= 1:
-                mags_m = np.array([abs(tm.table[ie][proto_idx].t_minus[l]) if l <= tm.table[ie][proto_idx].lmax_used else 0.0 for ie in range(energies.size)])
-                ax1.plot(energies, mags_m, "--", color=cols[idx % len(cols)], lw=1.0, alpha=0.85, label=f"l={l} (-)")
+                mags_m = np.array(
+                    [
+                        abs(tm.table[ie][proto_idx].t_minus[l])
+                        if l <= tm.table[ie][proto_idx].lmax_used
+                        else 0.0
+                        for ie in range(energies.size)
+                    ]
+                )
+                ax1.plot(
+                    energies,
+                    mags_m,
+                    "--",
+                    color=cols[idx % len(cols)],
+                    lw=1.0,
+                    alpha=0.85,
+                    label=f"l={l} (-)",
+                )
         ax1.set_xlabel("Kinetic Energy (eV)")
         ax1.set_ylabel("|t_l(E)|")
         ax1.set_title(f"(a) Single-Site |t_l(E)| Dispersion (Proto {proto_idx})", fontweight="bold")
@@ -1738,7 +1957,13 @@ def plot_bo_result(
     best_so_far = np.minimum.accumulate(losses)
     ax1.plot(it, losses, "o", ms=4.5, color="#94A3B8", label="Evaluated trials")
     ax1.step(it, best_so_far, where="post", color="#0072B2", lw=1.8, label="Best so far")
-    ax1.axhline(float(bo_result.baseline_loss), color="#D55E00", ls="--", lw=1.2, label=f"No-ES baseline ({bo_result.baseline_loss:.3f})")
+    ax1.axhline(
+        float(bo_result.baseline_loss),
+        color="#D55E00",
+        ls="--",
+        lw=1.2,
+        label=f"No-ES baseline ({bo_result.baseline_loss:.3f})",
+    )
     ax1.set_xlabel("BO Evaluation")
     ax1.set_ylabel("Objective Loss")
     ax1.set_title("(a) Bayesian Optimization Convergence", fontweight="bold")
@@ -1803,7 +2028,14 @@ def plot_self_energy(
         ax.grid(True, alpha=0.22, linewidth=0.5)
 
     ax1.plot(e_arr, re_ev, color="#0072B2", linewidth=1.7, label=r"$\mathrm{Re}\,\Sigma(E)$")
-    ax1.plot(e_arr, -im_ev, color="#D55E00", linewidth=1.7, linestyle="--", label=r"$-|\mathrm{Im}\,\Sigma(E)|$")
+    ax1.plot(
+        e_arr,
+        -im_ev,
+        color="#D55E00",
+        linewidth=1.7,
+        linestyle="--",
+        label=r"$-|\mathrm{Im}\,\Sigma(E)|$",
+    )
     ax1.axhline(0.0, color="#64748B", linewidth=0.7, linestyle=":")
     ax1.set_xlabel("Kinetic energy $E - E_F$ (eV)")
     ax1.set_ylabel(r"Self-energy $\Sigma(E)$ (eV)")
@@ -1812,7 +2044,9 @@ def plot_self_energy(
 
     mask = np.isfinite(imfp) & (imfp > 0.0) & (imfp < 1e4)
     if np.any(mask):
-        ax2.plot(e_arr[mask], imfp[mask], color="#009E73", linewidth=1.8, label=r"IMFP $\lambda(E)$")
+        ax2.plot(
+            e_arr[mask], imfp[mask], color="#009E73", linewidth=1.8, label=r"IMFP $\lambda(E)$"
+        )
     ax2.set_xlabel("Kinetic energy $E - E_F$ (eV)")
     ax2.set_ylabel(r"IMFP $\lambda(E)$ ($\mathrm{\AA}$)")
     ax2.set_title("(b) Inelastic Mean Free Path")
@@ -1856,7 +2090,13 @@ def plot_elf(
     ax.spines["right"].set_visible(False)
     ax.grid(True, alpha=0.22, linewidth=0.5)
 
-    ax.plot(w[mask], L[mask], color="#0072B2", linewidth=1.75, label=rf"{getattr(elf_data, 'name', 'ELF')} optical ELF")
+    ax.plot(
+        w[mask],
+        L[mask],
+        color="#0072B2",
+        linewidth=1.75,
+        label=rf"{getattr(elf_data, 'name', 'ELF')} optical ELF",
+    )
     ax.fill_between(w[mask], 0.0, L[mask], color="#0072B2", alpha=0.12)
 
     if poles is not None:
@@ -1864,16 +2104,27 @@ def plot_elf(
         pf = np.asarray(poles.weight, dtype=np.float64)
         pm = pw <= float(max_omega_ev)
         if np.any(pm):
-            peak_l = float(np.max(L[mask])) if np.any(mask) and float(np.max(L[mask])) > 0.0 else 1.0
+            peak_l = (
+                float(np.max(L[mask])) if np.any(mask) and float(np.max(L[mask])) > 0.0 else 1.0
+            )
             max_f = float(np.max(pf[pm])) if float(np.max(pf[pm])) > 0.0 else 1.0
             heights = 0.88 * peak_l * (pf[pm] / max_f)
-            ax.vlines(pw[pm], 0.0, heights, color="#D55E00", linewidth=1.35, alpha=0.88,
-                      label=f"Fitted poles ($N_p={int(poles.n_poles)}$)")
+            ax.vlines(
+                pw[pm],
+                0.0,
+                heights,
+                color="#D55E00",
+                linewidth=1.35,
+                alpha=0.88,
+                label=f"Fitted poles ($N_p={int(poles.n_poles)}$)",
+            )
             ax.scatter(pw[pm], heights, color="#D55E00", s=16, zorder=4)
 
     gap_ev = float(getattr(elf_data, "gap_ev", 0.0))
     if gap_ev > 0.0 and gap_ev <= float(max_omega_ev):
-        ax.axvline(gap_ev, color="#009E73", linestyle="--", linewidth=1.2, label=f"$E_g = {gap_ev:.2f}$ eV")
+        ax.axvline(
+            gap_ev, color="#009E73", linestyle="--", linewidth=1.2, label=f"$E_g = {gap_ev:.2f}$ eV"
+        )
 
     ax.set_xlim(0.0, float(max_omega_ev))
     ax.set_ylim(bottom=0.0)

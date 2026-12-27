@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import ctypes
-from dataclasses import dataclass
-from enum import IntEnum
 import hashlib
 import json
-from typing import Any, Mapping, Sequence
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from enum import IntEnum
+from typing import Any
 
 import numpy as np
 
@@ -165,7 +166,7 @@ class MpseConfig:
         }
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "MpseConfig":
+    def from_dict(cls, data: Mapping[str, Any]) -> MpseConfig:
         return cls(
             dispersion=data.get("dispersion", "lundqvist"),
             scaling=data.get("scaling", "kas_shift"),
@@ -203,7 +204,7 @@ class PolesDiagnostics:
     elf_l2_rel_err: float
 
     @classmethod
-    def from_c_struct(cls, d: C_TarisPolesDiagnostics) -> "PolesDiagnostics":
+    def from_c_struct(cls, d: C_TarisPolesDiagnostics) -> PolesDiagnostics:
         return cls(
             n_poles=int(d.n_poles),
             omega_p_ref_ev=float(d.omega_p_ref_ry) * RY_TO_EV,
@@ -280,7 +281,7 @@ class PoleSet:
     def __del__(self) -> None:
         self.close()
 
-    def __enter__(self) -> "PoleSet":
+    def __enter__(self) -> PoleSet:
         return self
 
     def __exit__(self, exc_type, exc, tb) -> None:
@@ -299,7 +300,7 @@ class PoleSet:
         weight: Sequence[float] | np.ndarray,
         omega_p_ref_ev: float,
         gap_ev: float = 0.0,
-    ) -> "PoleSet":
+    ) -> PoleSet:
         """Create a `PoleSet` from explicit pole energies, broadenings, and weights (eV)."""
         w_ev = np.ascontiguousarray(omega_ev, dtype=np.float64)
         g_ev = np.ascontiguousarray(gamma_ev, dtype=np.float64)
@@ -308,7 +309,9 @@ class PoleSet:
             raise ValueError("omega_ev must be a non-empty 1D array.")
         if g_ev.shape != w_ev.shape or wt.shape != w_ev.shape:
             raise ValueError("omega_ev, gamma_ev, and weight must have identical 1D shapes.")
-        if not (np.all(np.isfinite(w_ev)) and np.all(np.isfinite(g_ev)) and np.all(np.isfinite(wt))):
+        if not (
+            np.all(np.isfinite(w_ev)) and np.all(np.isfinite(g_ev)) and np.all(np.isfinite(wt))
+        ):
             raise ValueError("Pole arrays must contain only finite values.")
         if np.any(w_ev <= 0.0) or np.any(g_ev < 0.0) or np.any(wt < 0.0):
             raise ValueError("Require omega_ev > 0, gamma_ev >= 0, and weight >= 0.")
@@ -347,7 +350,7 @@ class PoleSet:
         broaden_poles: bool = True,
         min_gamma_ev: float = 0.25,
         enforce_fsum: bool = True,
-    ) -> "PoleSet":
+    ) -> PoleSet:
         """Fit an optical Energy-Loss Function `Im[-1/eps(omega)]` into a passive `PoleSet`."""
         w_ev = np.ascontiguousarray(omega_ev, dtype=np.float64)
         elf_a = np.ascontiguousarray(elf, dtype=np.float64)
@@ -386,7 +389,7 @@ class PoleSet:
         atomic_density_bohr3: float = 0.0,
         gap_ev: float = 0.0,
         n_poles: int = 16,
-    ) -> "PoleSet":
+    ) -> PoleSet:
         """Build an automatic Voronoi/STP `PoleSet` from an immutable `MuffinTinResult`."""
         if not getattr(mt, "_handle", 0):
             raise RuntimeError("MuffinTinResult handle has been freed.")
@@ -482,7 +485,7 @@ class PoleSet:
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "PoleSet":
+    def from_dict(cls, data: Mapping[str, Any]) -> PoleSet:
         return cls.from_poles(
             omega_ev=data["omega_ev"],
             gamma_ev=data["gamma_ev"],
@@ -544,8 +547,12 @@ class PoleSet:
             kim_bohr.ctypes.data_as(c_dbl_p),
             v0_ry.ctypes.data_as(c_dbl_p),
             z_qp.ctypes.data_as(c_dbl_p),
-            p_re_ry.ctypes.data_as(c_dbl_p) if p_re_ry is not None else ctypes.POINTER(ctypes.c_double)(),
-            p_im_ry.ctypes.data_as(c_dbl_p) if p_im_ry is not None else ctypes.POINTER(ctypes.c_double)(),
+            p_re_ry.ctypes.data_as(c_dbl_p)
+            if p_re_ry is not None
+            else ctypes.POINTER(ctypes.c_double)(),
+            p_im_ry.ctypes.data_as(c_dbl_p)
+            if p_im_ry is not None
+            else ctypes.POINTER(ctypes.c_double)(),
         )
         if rc != 0:
             raise RuntimeError(f"taris_se_eval_batch failed with code {rc}")
@@ -622,7 +629,9 @@ def query_muffintin_self_energy(
     mcfg = normalize_mpse_config(mpse_config)
     c_cfg = mcfg.to_c_struct() if mcfg is not None else None
     cfg_ptr = ctypes.byref(c_cfg) if c_cfg is not None else None
-    poles_ptr = ctypes.c_void_p(poles._require_handle()) if poles is not None else ctypes.c_void_p(0)
+    poles_ptr = (
+        ctypes.c_void_p(poles._require_handle()) if poles is not None else ctypes.c_void_p(0)
+    )
     rel_int = _parse_relativity_int(relativity)
 
     n_e = e_ry.size
@@ -661,8 +670,12 @@ def query_muffintin_self_energy(
         kim_bohr.ctypes.data_as(c_dbl_p),
         v0_ry.ctypes.data_as(c_dbl_p),
         z_qp.ctypes.data_as(c_dbl_p),
-        p_re_ry.ctypes.data_as(c_dbl_p) if p_re_ry is not None else ctypes.POINTER(ctypes.c_double)(),
-        p_im_ry.ctypes.data_as(c_dbl_p) if p_im_ry is not None else ctypes.POINTER(ctypes.c_double)(),
+        p_re_ry.ctypes.data_as(c_dbl_p)
+        if p_re_ry is not None
+        else ctypes.POINTER(ctypes.c_double)(),
+        p_im_ry.ctypes.data_as(c_dbl_p)
+        if p_im_ry is not None
+        else ctypes.POINTER(ctypes.c_double)(),
     )
     if rc != 0:
         raise RuntimeError(f"taris_mt_query_self_energy failed with code {rc}")

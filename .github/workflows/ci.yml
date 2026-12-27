@@ -8,6 +8,24 @@ on:
     branches: [ main ]
 
 jobs:
+  lint-and-types:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v5
+      - name: Install Python deps for type resolution
+        run: |
+          python3 -m pip install --upgrade pip numpy scipy ase h5py matplotlib textual pyyaml Pillow
+      - name: Ruff lint & format check
+        run: |
+          uvx ruff check python/
+          uvx ruff format --check python/
+      - name: Pyright basic check (library API)
+        run: uvx pyright --pythonpath "$(which python3)" python/
+
   build-and-test:
     runs-on: ubuntu-latest
     steps:

@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
 import pathlib
 import time
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
@@ -36,8 +36,8 @@ from taris.tui.builder import (
     CARVE_SHAPES,
     CRYSTAL_STRUCTURES,
     DEFECT_KINDS,
-    PRESET_NAMES,
     PRESET_ALIASES,
+    PRESET_NAMES,
     PRESET_SPECS,
     SOURCE_MODES,
     BuilderSpec,
@@ -140,7 +140,9 @@ def generate_reproducible_script(
         spec, ops = PRESET_SPECS.get(p_key, PRESET_SPECS["Si(001) Hemisphere"])
         spec = replace(spec, radius_ang=state.radius_ang, core_hole=state.level)
         if state.structure_path.strip():
-            spec = replace(spec, source_mode="file_raw", formula_or_path=state.structure_path.strip())
+            spec = replace(
+                spec, source_mode="file_raw", formula_or_path=state.structure_path.strip()
+            )
             ops = []
         lines.extend(generate_builder_script_lines(spec, ops))
 
@@ -537,7 +539,12 @@ class TarisTUI(App[None]):
                     allow_blank=False,
                     id="sel-preset",
                 )
-                yield Button("Load Preset into Builder", id="btn-preset", variant="default", classes="action-btn")
+                yield Button(
+                    "Load Preset into Builder",
+                    id="btn-preset",
+                    variant="default",
+                    classes="action-btn",
+                )
 
                 yield Label("PHYSICS & SELF-ENERGY", classes="sec-title")
                 with Horizontal(classes="row-2"):
@@ -666,9 +673,18 @@ class TarisTUI(App[None]):
                     yield Label("3-Level Cache")
                     yield Switch(value=True, id="sw-cache")
 
-                yield Button("▶ Run Taris (r)", id="btn-run", variant="primary", classes="action-btn")
-                yield Button("✦ BO Empty Spheres (b)", id="btn-bo", variant="warning", classes="action-btn")
-                yield Button("↓ Export & Code (e)", id="btn-go-export", variant="success", classes="action-btn")
+                yield Button(
+                    "▶ Run Taris (r)", id="btn-run", variant="primary", classes="action-btn"
+                )
+                yield Button(
+                    "✦ BO Empty Spheres (b)", id="btn-bo", variant="warning", classes="action-btn"
+                )
+                yield Button(
+                    "↓ Export & Code (e)",
+                    id="btn-go-export",
+                    variant="success",
+                    classes="action-btn",
+                )
 
             with Vertical(id="workspace"):
                 with TabbedContent(initial="tab-builder", id="tabs"):
@@ -677,18 +693,36 @@ class TarisTUI(App[None]):
                             yield Static("Loading…", id="builder-meta", classes="kpi-strip")
 
                             with Vertical(classes="builder-card"):
-                                yield Label("A. INPUT SOURCE & SURFACE ORIENTATION", classes="sec-title-top")
+                                yield Label(
+                                    "A. INPUT SOURCE & SURFACE ORIENTATION", classes="sec-title-top"
+                                )
                                 with Horizontal(classes="row-2"):
                                     with Vertical():
                                         yield Label("Source mode", classes="ctrl-label")
-                                        yield Select(SOURCE_MODES, value=s.source_mode, allow_blank=False, id="b-mode")
+                                        yield Select(
+                                            SOURCE_MODES,
+                                            value=s.source_mode,
+                                            allow_blank=False,
+                                            id="b-mode",
+                                        )
                                     with Vertical():
-                                        yield Label("Element / Formula / File path", classes="ctrl-label")
-                                        yield Input(value=s.formula_or_path, placeholder="Cu, Si, GaAs, or /path/to.cif", id="b-src")
+                                        yield Label(
+                                            "Element / Formula / File path", classes="ctrl-label"
+                                        )
+                                        yield Input(
+                                            value=s.formula_or_path,
+                                            placeholder="Cu, Si, GaAs, or /path/to.cif",
+                                            id="b-src",
+                                        )
                                 with Horizontal(classes="row-3"):
                                     with Vertical():
                                         yield Label("Crystal", classes="ctrl-label")
-                                        yield Select([(cs, cs) for cs in CRYSTAL_STRUCTURES], value=s.crystalstructure, allow_blank=False, id="b-cs")
+                                        yield Select(
+                                            [(cs, cs) for cs in CRYSTAL_STRUCTURES],
+                                            value=s.crystalstructure,
+                                            allow_blank=False,
+                                            id="b-cs",
+                                        )
                                     with Vertical():
                                         yield Label("a (Å, optional)", classes="ctrl-label")
                                         yield Input(value=a_str, placeholder="auto", id="b-a")
@@ -711,38 +745,66 @@ class TarisTUI(App[None]):
                                 with Horizontal(classes="row-4"):
                                     with Vertical():
                                         yield Label("Shape", classes="ctrl-label")
-                                        yield Select([(sh, sh) for sh in CARVE_SHAPES], value=s.shape, allow_blank=False, id="b-shape")
+                                        yield Select(
+                                            [(sh, sh) for sh in CARVE_SHAPES],
+                                            value=s.shape,
+                                            allow_blank=False,
+                                            id="b-shape",
+                                        )
                                     with Vertical():
                                         yield Label("Radius (Å)", classes="ctrl-label")
                                         yield Input(value=f"{s.radius_ang:g}", id="b-radius")
                                     with Vertical():
                                         yield Label("Depth (Å)", classes="ctrl-label")
-                                        yield Input(value=depth_str, placeholder="auto", id="b-depth")
+                                        yield Input(
+                                            value=depth_str, placeholder="auto", id="b-depth"
+                                        )
                                     with Vertical():
                                         yield Label("Cone (°)", classes="ctrl-label")
                                         yield Input(value=f"{s.cone_half_angle_deg:g}", id="b-cone")
                                 with Horizontal(classes="row-2"):
                                     with Vertical():
-                                        yield Label("Absorber (surface|sub|ads|bulk|layer:n|idx)", classes="ctrl-label")
+                                        yield Label(
+                                            "Absorber (surface|sub|ads|bulk|layer:n|idx)",
+                                            classes="ctrl-label",
+                                        )
                                         yield Input(value=s.absorber, id="b-abs")
                                     with Vertical():
-                                        yield Label("Abs symbol filter (optional)", classes="ctrl-label")
-                                        yield Input(value=s.absorber_symbol or "", placeholder="e.g. Ga, O", id="b-abs-sym")
+                                        yield Label(
+                                            "Abs symbol filter (optional)", classes="ctrl-label"
+                                        )
+                                        yield Input(
+                                            value=s.absorber_symbol or "",
+                                            placeholder="e.g. Ga, O",
+                                            id="b-abs-sym",
+                                        )
                                 with Horizontal(classes="row-btn"):
-                                    yield Button("Build / Carve Cluster", id="btn-build", variant="primary")
+                                    yield Button(
+                                        "Build / Carve Cluster", id="btn-build", variant="primary"
+                                    )
                                     yield Button("Clear Ops", id="btn-clear-ops", variant="default")
                                     yield Button("Undo Last", id="btn-undo-op", variant="default")
                                     yield Button("View 3D →", id="btn-view-3d", variant="success")
 
                             with Vertical(classes="builder-card"):
-                                yield Label("C. ADSORBATES, DEFECTS, RELAXATION & EMPTY SPHERES", classes="sec-title-top")
+                                yield Label(
+                                    "C. ADSORBATES, DEFECTS, RELAXATION & EMPTY SPHERES",
+                                    classes="sec-title-top",
+                                )
                                 with Horizontal(classes="row-4"):
                                     with Vertical():
                                         yield Label("Ads species", classes="ctrl-label")
-                                        yield Input(value="O", placeholder="O, CO, Au", id="op-ads-sp")
+                                        yield Input(
+                                            value="O", placeholder="O, CO, Au", id="op-ads-sp"
+                                        )
                                     with Vertical():
                                         yield Label("Site", classes="ctrl-label")
-                                        yield Select([(st, st) for st in ADSORBATE_SITES], value="fcc", allow_blank=False, id="op-ads-site")
+                                        yield Select(
+                                            [(st, st) for st in ADSORBATE_SITES],
+                                            value="fcc",
+                                            allow_blank=False,
+                                            id="op-ads-site",
+                                        )
                                     with Vertical():
                                         yield Label("Height (Å)", classes="ctrl-label")
                                         yield Input(value="1.85", id="op-ads-h")
@@ -750,7 +812,9 @@ class TarisTUI(App[None]):
                                         yield Label("Tilt,Azim (°)", classes="ctrl-label")
                                         yield Input(value="0,0", id="op-ads-ang")
                                 with Horizontal(classes="row-btn"):
-                                    yield Button("+ Add Adsorbate", id="btn-add-ads", variant="default")
+                                    yield Button(
+                                        "+ Add Adsorbate", id="btn-add-ads", variant="default"
+                                    )
                                     yield Label("On slab")
                                     yield Switch(value=True, id="op-ads-slab")
                                     yield Label("Abs on ads")
@@ -761,16 +825,25 @@ class TarisTUI(App[None]):
                                         yield Input(value="0,0,0.1", id="op-mv-vec")
                                     with Vertical():
                                         yield Label("Defect type", classes="ctrl-label")
-                                        yield Select(DEFECT_KINDS, value="vacancy", allow_blank=False, id="op-def-kind")
+                                        yield Select(
+                                            DEFECT_KINDS,
+                                            value="vacancy",
+                                            allow_blank=False,
+                                            id="op-def-kind",
+                                        )
                                     with Vertical():
                                         yield Label("Species", classes="ctrl-label")
-                                        yield Input(value="Ag", placeholder="Ag / H", id="op-def-sp")
+                                        yield Input(
+                                            value="Ag", placeholder="Ag / H", id="op-def-sp"
+                                        )
                                     with Vertical():
                                         yield Label("Target (nn|idx|xyz)", classes="ctrl-label")
                                         yield Input(value="nearest_neighbor", id="op-def-tgt")
                                 with Horizontal(classes="row-btn"):
                                     yield Button("Move Ads", id="btn-mv-ads", variant="default")
-                                    yield Button("+ Add Defect", id="btn-add-def", variant="default")
+                                    yield Button(
+                                        "+ Add Defect", id="btn-add-def", variant="default"
+                                    )
                                     yield Label("Shell")
                                     yield Input(value="1", id="op-def-shell")
                                 with Horizontal(classes="row-4"):
@@ -787,8 +860,12 @@ class TarisTUI(App[None]):
                                         yield Label("Voronoi r_min", classes="ctrl-label")
                                         yield Input(value="0.55", id="op-es-rmin")
                                 with Horizontal(classes="row-btn"):
-                                    yield Button("+ Relax Layer", id="btn-add-rel", variant="default")
-                                    yield Button("+ Voronoi Z=0 ES", id="btn-add-es", variant="warning")
+                                    yield Button(
+                                        "+ Relax Layer", id="btn-add-rel", variant="default"
+                                    )
+                                    yield Button(
+                                        "+ Voronoi Z=0 ES", id="btn-add-es", variant="warning"
+                                    )
                                 yield Label("Applied modification pipeline:", classes="ctrl-label")
                                 yield Static("(none)", id="ops-stack")
 
@@ -846,9 +923,21 @@ class TarisTUI(App[None]):
         tbl_p = self.query_one("#tbl-protos", DataTable)
         tbl_p.add_columns("Proto", "Z", "Elem", "r_MT (Å)", "Count", "V_cons (eV)", "r_s_int (a₀)")
         tbl_r = self.query_one("#tbl-radial", DataTable)
-        tbl_r.add_columns("E (eV)", "l_max", "Re V0 (eV)", "Im V0 (eV)", "max|t_l|", "|E1| (Bohr^5/2)", "|E2| (Bohr^7/2)")
+        tbl_r.add_columns(
+            "E (eV)",
+            "l_max",
+            "Re V0 (eV)",
+            "Im V0 (eV)",
+            "max|t_l|",
+            "|E1| (Bohr^5/2)",
+            "|E2| (Bohr^7/2)",
+        )
 
-        gpu_txt = f"CUDA GPU ({taris.gpu_device_info().get('name', 'GPU')})" if taris.gpu_available() else "CPU-only"
+        gpu_txt = (
+            f"CUDA GPU ({taris.gpu_device_info().get('name', 'GPU')})"
+            if taris.gpu_available()
+            else "CPU-only"
+        )
         self._log(f"[bold #38bdf8]Taris v{taris.__version__}[/] ready — {gpu_txt}.")
         self._refresh_ops_stack()
         self._refresh_script_preview()
@@ -862,6 +951,7 @@ class TarisTUI(App[None]):
 
     def read_builder_spec(self) -> BuilderSpec:
         """Read all Tab 1 Builder controls into a clean ``BuilderSpec``."""
+
         def _opt_float(wid: str) -> float | None:
             raw = self.query_one(wid, Input).value.strip()
             return float(raw) if raw else None
@@ -911,7 +1001,9 @@ class TarisTUI(App[None]):
             self.query_one("#b-vac", Input).value = f"{spec.vacuum_ang:g}"
             self.query_one("#b-shape", Select).value = spec.shape
             self.query_one("#b-radius", Input).value = f"{spec.radius_ang:g}"
-            self.query_one("#b-depth", Input).value = "" if spec.depth_ang is None else f"{spec.depth_ang:g}"
+            self.query_one("#b-depth", Input).value = (
+                "" if spec.depth_ang is None else f"{spec.depth_ang:g}"
+            )
             self.query_one("#b-cone", Input).value = f"{spec.cone_half_angle_deg:g}"
             self.query_one("#b-abs", Input).value = spec.absorber
             self.query_one("#b-abs-sym", Input).value = spec.absorber_symbol or ""
@@ -921,6 +1013,7 @@ class TarisTUI(App[None]):
 
     def read_state(self) -> TUIState:
         """Read current physics/backend sidebar controls into a ``TUIState`` snapshot."""
+
         def _f(wid: str, default: float) -> float:
             try:
                 return float(self.query_one(wid, Input).value.strip())
@@ -935,7 +1028,9 @@ class TarisTUI(App[None]):
 
         return TUIState(
             structure_preset=str(self.query_one("#sel-preset", Select).value),
-            structure_path=self.builder_spec.formula_or_path if self.builder_spec.source_mode.startswith("file_") else "",
+            structure_path=self.builder_spec.formula_or_path
+            if self.builder_spec.source_mode.startswith("file_")
+            else "",
             radius_ang=max(2.0, _f("#b-radius", 4.8)),
             spectroscopy=str(self.query_one("#sel-spec", Select).value),
             level=self.query_one("#inp-level", Input).value.strip() or "2p",
@@ -963,7 +1058,9 @@ class TarisTUI(App[None]):
     def _refresh_ops_stack(self) -> None:
         widget = self.query_one("#ops-stack", Static)
         if not self.mod_ops:
-            widget.update("[dim](none — add adsorbates, defects, layer relaxations, or Voronoi ES above)[/]")
+            widget.update(
+                "[dim](none — add adsorbates, defects, layer relaxations, or Voronoi ES above)[/]"
+            )
             return
         lines = [f"[bold #38bdf8]{i + 1}.[/] {op.summary()}" for i, op in enumerate(self.mod_ops)]
         widget.update("\n".join(lines))
@@ -1105,7 +1202,9 @@ class TarisTUI(App[None]):
                 if dk == "vacancy":
                     self._push_mod_op(ModOp("vacancy", {"target": tgt, "shell": sh}))
                 elif dk == "substitutional":
-                    self._push_mod_op(ModOp("substitutional", {"dopant": sp, "target": tgt, "shell": sh}))
+                    self._push_mod_op(
+                        ModOp("substitutional", {"dopant": sp, "target": tgt, "shell": sh})
+                    )
                 else:
                     pos = None
                     if tgt.lower() not in ("", "auto", "nearest_neighbor"):
@@ -1118,13 +1217,20 @@ class TarisTUI(App[None]):
                 lay = max(1, int(float(self.query_one("#op-rel-lay", Input).value.strip() or "1")))
                 dz = float(self.query_one("#op-rel-dz", Input).value.strip() or "0.0")
                 dr = float(self.query_one("#op-rel-dr", Input).value.strip() or "0.0")
-                self._push_mod_op(ModOp("relax_layer", {"layer": lay, "dz_angstrom": dz, "dr_radial_angstrom": dr}))
+                self._push_mod_op(
+                    ModOp(
+                        "relax_layer", {"layer": lay, "dz_angstrom": dz, "dr_radial_angstrom": dr}
+                    )
+                )
             except Exception as exc:
                 self._log(f"[bold red]Relax layer error:[/] {exc}")
         elif bid == "btn-add-es":
             try:
                 rmin = float(self.query_one("#op-es-rmin", Input).value.strip() or "0.55")
-                max_es = max(1, min(48, int(float(self.query_one("#inp-bo-max", Input).value.strip() or "10"))))
+                max_es = max(
+                    1,
+                    min(48, int(float(self.query_one("#inp-bo-max", Input).value.strip() or "10"))),
+                )
                 self._push_mod_op(ModOp("voronoi_es", {"r_min": rmin, "max_empty_spheres": max_es}))
             except Exception as exc:
                 self._log(f"[bold red]Voronoi ES error:[/] {exc}")
@@ -1165,7 +1271,15 @@ class TarisTUI(App[None]):
     def _on_select(self, event: Select.Changed) -> None:
         if self._syncing_widgets:
             return
-        if event.select.id in ("sel-spec", "sel-rel", "sel-xc", "sel-imfp", "sel-mt", "sel-backend", "sel-prec"):
+        if event.select.id in (
+            "sel-spec",
+            "sel-rel",
+            "sel-xc",
+            "sel-imfp",
+            "sel-mt",
+            "sel-backend",
+            "sel-prec",
+        ):
             self._refresh_script_preview()
 
     # ── Background Thread Workers ─────────────────────────────────────────────
@@ -1229,6 +1343,7 @@ class TarisTUI(App[None]):
                 disp = rgb[y0:y1, x0:x1]
             else:
                 disp = rgb
+
             def _read_canvas_size() -> tuple[int, int]:
                 c = self.query_one("#cluster-canvas", Static)
                 return (
@@ -1302,7 +1417,9 @@ class TarisTUI(App[None]):
             self._busy = False
 
     @work(thread=True)
-    def _run_bo_worker(self, *, n_init: int | None = None, n_iter: int | None = None, max_es: int | None = None) -> None:
+    def _run_bo_worker(
+        self, *, n_init: int | None = None, n_iter: int | None = None, max_es: int | None = None
+    ) -> None:
         if self.cluster is None:
             self.call_from_thread(self._log, "[yellow]Build or load a cluster first.[/]")
             return
@@ -1329,7 +1446,7 @@ class TarisTUI(App[None]):
             dt = time.perf_counter() - t0
             self.last_bo_result = bo
             self.cluster = bo.best_cluster
-            n_es = _count_empty_spheres(self.cluster)
+            n_es = _count_empty_spheres(self.cluster) if self.cluster is not None else 0
             self.call_from_thread(self._update_cluster_meta)
             self.call_from_thread(self._populate_bo_view)
             self.call_from_thread(self._refresh_script_preview)
@@ -1384,7 +1501,9 @@ class TarisTUI(App[None]):
                 sub = (rr > 0.05) & (rr <= r_ang * 1.01)
                 if np.any(sub):
                     lbl = f"p{proto.proto_index}:{proto.symbol}(Z={proto.z})"
-                    pot_series.append((lbl, rr[sub], vv_clip[sub], _CURVE_COLORS[idx % len(_CURVE_COLORS)]))
+                    pot_series.append(
+                        (lbl, rr[sub], vv_clip[sub], _CURVE_COLORS[idx % len(_CURVE_COLORS)])
+                    )
         self.query_one("#plot-pot", Static).update(
             braille_plot(
                 pot_series,
@@ -1404,7 +1523,10 @@ class TarisTUI(App[None]):
             for cell in (item if isinstance(item, (list, tuple)) else (item,))
         ]
         passiv = max(
-            (float(taris.unitarity_residual(e.t)) for e in all_entries[: min(16, len(all_entries))]),
+            (
+                float(taris.unitarity_residual(e.t))
+                for e in all_entries[: min(16, len(all_entries))]
+            ),
             default=0.0,
         )
         vram = float(tel.get("vram_mb", tel.get("peak_vram_mb", 0.0)) or 0.0)
@@ -1431,13 +1553,17 @@ class TarisTUI(App[None]):
                     dtype=np.float64,
                 )
                 if np.any(np.isfinite(ys)):
-                    tm_series.append((f"l={l_val}", es, ys, _CURVE_COLORS[l_i % len(_CURVE_COLORS)]))
+                    tm_series.append(
+                        (f"l={l_val}", es, ys, _CURVE_COLORS[l_i % len(_CURVE_COLORS)])
+                    )
             xlabel = "Kinetic Energy E (eV)"
             title = "|t_l(E)| — Absorber Prototype 0 Scattering Magnitude"
         elif len(p0_rows) == 1:
             t_arr = np.abs(np.asarray(p0_rows[0].t, dtype=np.complex128))
             ls = np.arange(len(t_arr), dtype=np.float64)
-            tm_series.append((f"E={tm.energies_ev[p0_rows[0].energy_idx]:.0f} eV", ls, t_arr, "#38bdf8"))
+            tm_series.append(
+                (f"E={tm.energies_ev[p0_rows[0].energy_idx]:.0f} eV", ls, t_arr, "#38bdf8")
+            )
             xlabel = "Angular momentum l"
             title = "|t_l| Partial-Wave Spectrum (Absorber Prototype 0)"
         else:
@@ -1449,8 +1575,12 @@ class TarisTUI(App[None]):
 
         tbl_r = self.query_one("#tbl-radial", DataTable)
         tbl_r.clear()
-        e1 = np.asarray(rad.e1) if rad is not None and getattr(rad, "e1", None) is not None else None
-        e2 = np.asarray(rad.e2) if rad is not None and getattr(rad, "e2", None) is not None else None
+        e1 = (
+            np.asarray(rad.e1) if rad is not None and getattr(rad, "e1", None) is not None else None
+        )
+        e2 = (
+            np.asarray(rad.e2) if rad is not None and getattr(rad, "e2", None) is not None else None
+        )
         for row in p0_rows:
             ie = row.energy_idx
             e_ev = float(tm.energies_ev[ie])
@@ -1481,7 +1611,7 @@ class TarisTUI(App[None]):
         has_emt = (emt_b is not None) and (emt_o is not None)
         kpi_metric = (
             f"[bold]E_MT:[/] {float(emt_b):.2f} → {float(emt_o):.2f} eV"
-            if has_emt
+            if (emt_b is not None and emt_o is not None)
             else f"[bold]Loss:[/] {bo.baseline_loss:.2f} → {bo.best_loss:.2f}"
         )
         self.query_one("#bo-kpi", Static).update(
@@ -1494,18 +1624,27 @@ class TarisTUI(App[None]):
         vals = [float(h.get(metric_key, h.get("loss", np.nan))) for h in bo.history]
         evals = np.arange(1, len(vals) + 1, dtype=np.float64)
         best_so_far = np.minimum.accumulate(np.asarray(vals, dtype=np.float64))
-        base_val = float(emt_b) if has_emt else float(bo.baseline_loss)
+        base_val = (
+            float(emt_b) if (emt_b is not None and emt_o is not None) else float(bo.baseline_loss)
+        )
         base_line = np.full_like(evals, base_val)
         self.query_one("#plot-bo", Static).update(
             braille_plot(
                 [
                     ("No-ES base", evals, base_line, "#94a3b8"),
-                    ("Trial E_MT" if has_emt else "Trial loss", evals, np.asarray(vals, dtype=np.float64), "#f59e0b"),
+                    (
+                        "Trial E_MT" if has_emt else "Trial loss",
+                        evals,
+                        np.asarray(vals, dtype=np.float64),
+                        "#f59e0b",
+                    ),
                     ("Best E_MT" if has_emt else "Best loss", evals, best_so_far, "#38bdf8"),
                 ],
                 cols=64,
                 rows=9,
-                title="Bayesian Empty-Sphere Optimization Trace (Mode A: 3D L² E_MT)" if has_emt else "Bayesian Empty-Sphere Optimization Trace (Loss)",
+                title="Bayesian Empty-Sphere Optimization Trace (Mode A: 3D L² E_MT)"
+                if has_emt
+                else "Bayesian Empty-Sphere Optimization Trace (Loss)",
                 xlabel="BO Evaluation",
                 ylabel="E_MT (eV)" if has_emt else "Loss",
             )
@@ -1540,8 +1679,9 @@ class TarisTUI(App[None]):
         if kind == "png":
             if self.cluster is None:
                 raise RuntimeError("No cluster loaded.")
-            import taris.viz as viz
             from PIL import Image
+
+            import taris.viz as viz
 
             p = target / "cluster_raytraced.png"
             rgb = viz.render_cluster_image(
